@@ -247,6 +247,12 @@ fn parse_cli_args(args &[]string, cfg $&fcore.ForgeConfig) CliOptions {
         } else if a == "--fmt" && i + 1 < args.len {
             i += 1
             opts.fmt_file = args[i] + ""
+        } else if fcore.starts_with(&a, "-psn_") {
+            // Ignore macOS LaunchServices process serial number argument.
+        } else if a == "-NSDocumentRevisionsDebugMode" {
+            if i + 1 < args.len && (args[i + 1] == "YES" || args[i + 1] == "NO") {
+                i += 1
+            }
         } else if !fcore.starts_with(&a, "--") {
             if plat.fs_is_dir(&a) { opts.root_dir = a + "" }
             else { opts.open_files.push(a + "") }

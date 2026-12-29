@@ -20,7 +20,7 @@ endif
 APP_SRCS := $(shell find . -maxdepth 3 -name '*.xu' ! -path './tests/*' ! -name '*_test.xu') xu.xun
 OUT ?= build/screenshot.png
 
-.PHONY: all build forge run smoke screenshot test bench verify-layering verify-version verify-standalone check macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64 all-targets clean
+.PHONY: all build forge app install-app run smoke screenshot test bench verify-layering verify-version verify-standalone check macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64 all-targets clean
 
 all: build
 
@@ -136,6 +136,12 @@ build/forge-arm64.xex: $(APP_SRCS)
 	$(XU) build --target=xuos-arm64 . -o $@
 
 all-targets: macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64
+
+app: $(FORGE_BIN)
+	python3 scripts/package.py --target host --bin $(FORGE_BIN) --macos-app --keep-app build/Forge.app
+
+install-app: $(FORGE_BIN)
+	python3 scripts/package.py --target host --bin $(FORGE_BIN) --macos-app --keep-app /Applications/Forge.app
 
 clean:
 	rm -rf build

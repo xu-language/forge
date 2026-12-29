@@ -180,6 +180,8 @@ jobs:
           path: |
             build/dist/*.tar.gz
             build/dist/*.zip
+            build/dist/*.dmg
+            build/dist/*.pkg
             build/dist/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error

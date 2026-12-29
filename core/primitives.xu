@@ -2,7 +2,7 @@
 
 #strings
 
-pub const FORGE_VERSION = "0.1.1"
+pub const FORGE_VERSION = "0.1.2"
 pub const FORGE_BUNDLE_ID = "org.xulang.forge"
 pub const FORGE_NAME = "Forge"
 pub const FORGE_NAME_ZH = "天工"

@@ -169,6 +169,23 @@ pub fn platform_resolve_font_family(family &string) string {
     << fallback
 }
 
+fn read_bundled_config(name &string) string {
+    if xu_target_os() == PLAT_XUOS { << "" }
+    args := os.args()
+    if args.len == 0 || args[0].len == 0 { << "" }
+    exe_dir := plat_path_parent(&args[0])
+    if exe_dir.len == 0 { << "" }
+    c1 := plat_join_path(&exe_dir, name)
+    r1 := try_read(c1, "")
+    if r1.len > 0 { << r1 }
+    up_dir := plat_path_parent(&exe_dir)
+    if up_dir.len == 0 { << "" }
+    res_sub := "Resources"
+    res_dir := plat_join_path(&up_dir, &res_sub)
+    c2 := plat_join_path(&res_dir, name)
+    << try_read(c2, "")
+}
+
 pub fn platform_load_config() fcore.ForgeConfig {
     dir := platform_data_dir()
     name := "config.xun"
@@ -180,6 +197,10 @@ pub fn platform_load_config() fcore.ForgeConfig {
     local_raw := try_read("config.xun", "")
     if local_raw.len > 0 {
         << fcore.parse_config_xun(&local_raw)
+    }
+    bundled_raw := read_bundled_config(&name)
+    if bundled_raw.len > 0 {
+        << fcore.parse_config_xun(&bundled_raw)
     }
     << fcore.config_default()
 }
@@ -219,7 +240,7 @@ pub fn platform_initial_cwd() string {
     os_id := xu_target_os()
     if os_id == PLAT_XUOS { << "/tmp" }
     pwd := os.getenv("PWD")
-    if pwd.len > 0 { << pwd }
+    if pwd.len > 0 && pwd != "/" { << pwd }
     home := os.getenv("HOME")
     if home.len > 0 { << home }
     if os_id == PLAT_WINDOWS {

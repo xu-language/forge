@@ -1,11 +1,11 @@
 # Forge (天工)
 
-[![CI](https://github.com/xulang-org/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/xulang-org/forge/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/xulang-org/forge)](https://github.com/xulang-org/forge/releases/latest)
+[![CI](https://github.com/xu-language/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/xu-language/forge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/xu-language/forge)](https://github.com/xu-language/forge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 [![Website](https://img.shields.io/badge/website-forge.xulang.org-FB923C)](https://forge.xulang.org)
 
-English | [简体中文](README.zh-CN.md) | [Website](https://forge.xulang.org) | [Releases](https://github.com/xulang-org/forge/releases/latest)
+English | [简体中文](README.zh-CN.md) | [Website](https://forge.xulang.org) | [Releases](https://github.com/xu-language/forge/releases/latest)
 
 **Forge** (`org.xulang.forge`, Chinese brand **天工**) is a standalone, pure-Xu cross-platform GPU/framebuffer code and text editor extracted from XUOS with zero external repository coupling, part of the [Xu Ecosystem](https://xulang.org/ecosystem/).
 
@@ -44,14 +44,26 @@ CLI helpers:
 ./build/forge --skin tokyo-night --export-skin my-skin.skin.xun
 ```
 
-## Prebuilt Downloads
+## Desktop App Installation & Launch
 
-Download verified binaries for all 10 targets (including macOS `Forge.app` bundles for Apple Silicon and Intel, Linux x64/ARM64/RISC-V64/LoongArch64, Windows x64/ARM64, and XUOS x64/ARM64 `.xex` images) from [GitHub Releases](https://github.com/xulang-org/forge/releases/latest), or visit [forge.xulang.org/install/](https://forge.xulang.org/install/).
+Install **Forge** as a native desktop app and launch directly from **Launchpad / Spotlight / `/Applications` / Finder "Open With"** (macOS), **double-click `forge.exe`** with zero console popup (Windows `WINDOWS_GUI`), or your desktop **Application Menu** (Linux):
+
+- **macOS (recommended)**:
+  ```bash
+  brew install --cask xu-language/tap/forge
+  ```
+  Or download `Forge-*-macos-*.dmg` / `Forge-*-macos-*.pkg` (or `forge-*-macos-*-app.tar.gz`) from [GitHub Releases](https://github.com/xu-language/forge/releases/latest). To build & install locally: `make install-app` (installs `/Applications/Forge.app` with `Forge.icns` and file associations).
+- **Windows (`x64` / `arm64`)**: Download `forge-*-windows-*.zip`, unzip, and double-click `forge.exe` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`, no `cmd.exe` popup).
+- **Linux (`x64` / `arm64` / `riscv64` / `loongarch64`)**: Download `forge-*-linux-*.tar.gz`, extract, and run `./install-desktop.sh` to install `forge.svg` and `forge.desktop`.
+- **XUOS (`x64` / `arm64`)**: Download `forge-*-xuos-*.tar.gz` (`.xex` + `manifest.xun`).
+
+For full artifact tables and checksums, visit [forge.xulang.org/install/](https://forge.xulang.org/install/).
 
 ## Build & Verification
 
 ```bash
 make build              # Build host binary: build/forge
+make install-app        # Build & install /Applications/Forge.app on macOS
 make test               # Run editor, workbench, and large-file perf suites
 make bench              # Build & run native large-file efficiency benchmarks
 make smoke              # Run headless smoke test & CLI --check / --fmt checks

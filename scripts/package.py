@@ -10,8 +10,10 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +138,63 @@ def macos_app_archive_name(version: str, target: str) -> str:
     return f"forge-{version}-{target}-app.tar.gz"
 
 
+def macos_dmg_name(version: str, target: str) -> str:
+    return f"Forge-{version}-{target}.dmg"
+
+
+def macos_pkg_name(version: str, target: str) -> str:
+    return f"Forge-{version}-{target}.pkg"
+
+
+ICNS_PNG_TYPES = (
+    (16, b"icp4"),
+    (32, b"icp5"),
+    (64, b"icp6"),
+    (128, b"ic07"),
+    (256, b"ic08"),
+    (512, b"ic09"),
+    (1024, b"ic10"),
+)
+
+
+def build_icns_from_svg(svg_path: Path, icns_out: Path) -> bool:
+    """Render an SVG mark to a valid Apple .icns bundle (PNG chunks)."""
+    if not svg_path.is_file():
+        return False
+    rsvg = shutil.which("rsvg-convert")
+    if not rsvg:
+        return False
+    chunks = bytearray()
+    with tempfile.TemporaryDirectory(prefix="xu-icns-") as tmp:
+        for size, ostype in ICNS_PNG_TYPES:
+            png_path = Path(tmp) / f"icon_{size}.png"
+            subprocess.run(
+                [rsvg, "-w", str(size), "-h", str(size), str(svg_path), "-o", str(png_path)],
+                check=True,
+            )
+            data = png_path.read_bytes()
+            chunks += ostype + struct.pack(">I", 8 + len(data)) + data
+    icns_out.write_bytes(b"icns" + struct.pack(">I", 8 + len(chunks)) + bytes(chunks))
+    return True
+
+
+def set_pe_gui_subsystem(exe_path: Path) -> None:
+    """Switch a PE32/PE32+ GUI executable from WINDOWS_CUI (3) to WINDOWS_GUI (2)."""
+    buf = bytearray(exe_path.read_bytes())
+    if len(buf) < 0x40 or buf[:2] != b"MZ":
+        raise SystemExit(f"Not a valid PE/MZ executable: {exe_path}")
+    pe_off = int.from_bytes(buf[0x3C:0x40], "little")
+    if pe_off + 24 + 70 > len(buf) or buf[pe_off:pe_off + 4] != b"PE\x00\x00":
+        raise SystemExit(f"Invalid PE header in {exe_path}")
+    opt_off = pe_off + 24
+    magic = int.from_bytes(buf[opt_off:opt_off + 2], "little")
+    if magic not in (0x10B, 0x20B):
+        raise SystemExit(f"Unsupported PE optional header magic {hex(magic)} in {exe_path}")
+    buf[opt_off + 64:opt_off + 68] = b"\x00\x00\x00\x00"
+    buf[opt_off + 68:opt_off + 70] = (2).to_bytes(2, "little")
+    exe_path.write_bytes(bytes(buf))
+
+
 def file_sha256(artifact: Path) -> str:
     h = hashlib.sha256()
     with artifact.open("rb") as f:
@@ -157,7 +216,14 @@ def write_sha256_entry(sums_file: Path, artifact: Path) -> None:
     sums_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def build_macos_app(out_dir: Path, target: str, version: str, bin_path: Path, make_archive: bool) -> Path:
+def build_macos_app(
+    out_dir: Path,
+    target: str,
+    version: str,
+    bin_path: Path,
+    make_archive: bool,
+    keep_app_path: Path | None = None,
+) -> Path:
     app_dir = out_dir / "Forge.app"
     if app_dir.exists():
         shutil.rmtree(app_dir)
@@ -172,6 +238,13 @@ def build_macos_app(out_dir: Path, target: str, version: str, bin_path: Path, ma
     dst_bin.chmod(0o755)
     copy_assets(res_dir / "assets")
     copy_skins(res_dir / "skins")
+    cfg_src = ROOT / "config.xun"
+    if cfg_src.is_file():
+        shutil.copy2(cfg_src, res_dir / "config.xun")
+
+    icon_entry = ""
+    if build_icns_from_svg(ROOT / "site" / "assets" / "forge_mark.svg", res_dir / "Forge.icns"):
+        icon_entry = "    <key>CFBundleIconFile</key>\n    <string>Forge</string>\n"
 
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -183,7 +256,7 @@ def build_macos_app(out_dir: Path, target: str, version: str, bin_path: Path, ma
     <string>Forge</string>
     <key>CFBundleExecutable</key>
     <string>forge</string>
-    <key>CFBundleIdentifier</key>
+{icon_entry}    <key>CFBundleIdentifier</key>
     <string>org.xulang.forge</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
@@ -195,8 +268,46 @@ def build_macos_app(out_dir: Path, target: str, version: str, bin_path: Path, ma
     <string>{version}</string>
     <key>CFBundleVersion</key>
     <string>{version}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Source Code &amp; Plain Text</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.source-code</string>
+                <string>public.plain-text</string>
+                <string>public.text</string>
+            </array>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>xu</string>
+                <string>xun</string>
+                <string>txt</string>
+                <string>md</string>
+                <string>c</string>
+                <string>h</string>
+                <string>cpp</string>
+                <string>rs</string>
+                <string>go</string>
+                <string>py</string>
+                <string>js</string>
+                <string>ts</string>
+                <string>json</string>
+                <string>yaml</string>
+                <string>toml</string>
+                <string>sh</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 """
@@ -204,13 +315,65 @@ def build_macos_app(out_dir: Path, target: str, version: str, bin_path: Path, ma
     if platform.system() == "Darwin" and shutil.which("codesign"):
         subprocess.run(["codesign", "--force", "--sign", "-", "--deep", str(app_dir)], check=True)
     print(f"PASS: Built macOS app bundle at {app_dir}")
+
+    if keep_app_path is not None:
+        if keep_app_path.exists():
+            shutil.rmtree(keep_app_path)
+        keep_app_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(app_dir, keep_app_path, symlinks=True)
+        print(f"PASS: Saved local app bundle at {keep_app_path}")
+
+    sums_file = out_dir / "SHA256SUMS.txt"
     if make_archive:
-        sums_file = out_dir / "SHA256SUMS.txt"
         arch = out_dir / macos_app_archive_name(version, target)
         with tarfile.open(arch, "w:gz") as tf:
             tf.add(app_dir, arcname=app_dir.name)
         write_sha256_entry(sums_file, arch)
         print(f"PASS: Created app bundle archive {arch} (checksum recorded in {sums_file})")
+
+    if platform.system() == "Darwin" and shutil.which("hdiutil"):
+        with tempfile.TemporaryDirectory(prefix="forge-dmg-stage-") as tmp:
+            dmg_stage = Path(tmp) / "dmg"
+            dmg_stage.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(app_dir, dmg_stage / "Forge.app", symlinks=True)
+            (dmg_stage / "Applications").symlink_to("/Applications")
+            dmg_out = out_dir / macos_dmg_name(version, target)
+            if dmg_out.exists():
+                dmg_out.unlink()
+            subprocess.run(
+                [
+                    "hdiutil", "create",
+                    "-volname", "Forge",
+                    "-srcfolder", str(dmg_stage),
+                    "-ov", "-format", "UDZO",
+                    str(dmg_out),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            if make_archive:
+                write_sha256_entry(sums_file, dmg_out)
+            print(f"PASS: Created macOS disk image {dmg_out.name}")
+
+    if platform.system() == "Darwin" and shutil.which("pkgbuild"):
+        pkg_out = out_dir / macos_pkg_name(version, target)
+        if pkg_out.exists():
+            pkg_out.unlink()
+        subprocess.run(
+            [
+                "pkgbuild",
+                "--component", str(app_dir),
+                "--install-location", "/Applications",
+                "--identifier", "org.xulang.forge",
+                "--version", version,
+                str(pkg_out),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        if make_archive:
+            write_sha256_entry(sums_file, pkg_out)
+        print(f"PASS: Created macOS installer package {pkg_out.name}")
     return app_dir
 
 
@@ -223,7 +386,9 @@ def build_portable_dist(out_dir: Path, target: str, version: str, bin_path: Path
 
     dst_bin = stage / bin_name
     shutil.copy2(bin_path, dst_bin)
-    if not target.startswith("windows-"):
+    if target.startswith("windows-"):
+        set_pe_gui_subsystem(dst_bin)
+    else:
         dst_bin.chmod(0o755)
 
     copy_assets(stage / "assets")
@@ -235,6 +400,9 @@ def build_portable_dist(out_dir: Path, target: str, version: str, bin_path: Path
     if target.startswith("xuos-"):
         shutil.copy2(ROOT / "manifest.xun", stage / "manifest.xun")
     if target.startswith("linux-"):
+        icon_src = ROOT / "site" / "assets" / "forge_mark.svg"
+        if icon_src.is_file():
+            shutil.copy2(icon_src, stage / "forge.svg")
         desktop = (
             "[Desktop Entry]\n"
             "Type=Application\n"
@@ -242,10 +410,32 @@ def build_portable_dist(out_dir: Path, target: str, version: str, bin_path: Path
             "GenericName=Code Editor\n"
             "Comment=Standalone Pure-Xu Code & Text Editor\n"
             "Exec=forge %F\n"
+            "Icon=forge\n"
             "Terminal=false\n"
             "Categories=Development;TextEditor;Utility;\n"
         )
         (stage / "forge.desktop").write_text(desktop, encoding="utf-8")
+        installer = """#!/bin/sh
+set -eu
+SRC_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+APP_DIR="$HOME/.local/opt/forge"
+BIN_DIR="$HOME/.local/bin"
+ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+APPS_DIR="$HOME/.local/share/applications"
+mkdir -p "$APP_DIR" "$BIN_DIR" "$ICON_DIR" "$APPS_DIR"
+rm -rf "$APP_DIR"/*
+cp -R "$SRC_DIR"/* "$APP_DIR/"
+ln -sf "$APP_DIR/forge" "$BIN_DIR/forge"
+if [ -f "$APP_DIR/forge.svg" ]; then
+  cp "$APP_DIR/forge.svg" "$ICON_DIR/forge.svg"
+fi
+sed "s|^Exec=.*|Exec=$APP_DIR/forge %F|" "$APP_DIR/forge.desktop" > "$APPS_DIR/forge.desktop"
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" || true
+echo "Installed Forge to $APP_DIR (launcher: $APPS_DIR/forge.desktop)"
+"""
+        inst_path = stage / "install-desktop.sh"
+        inst_path.write_text(installer, encoding="utf-8")
+        inst_path.chmod(0o755)
 
     print(f"PASS: Staged portable package at {stage}")
     if make_archive:
@@ -290,7 +480,7 @@ def assemble_release(
     for p in sorted(staged_dir.rglob("*")):
         if not p.is_file() or p.is_symlink():
             continue
-        if p.name.endswith(".tar.gz") or p.suffix == ".zip":
+        if p.name.endswith((".tar.gz", ".zip", ".dmg", ".pkg")):
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", p.name):
                 raise SystemExit(f"Unsafe archive name: {p.name!r}")
             if p.stat().st_size <= 0:
@@ -304,6 +494,10 @@ def assemble_release(
         expected_archives.append((TARGET_LABELS[t], archive_name_for_target(version, t)))
         if t.startswith("macos-"):
             expected_archives.append((f"{TARGET_LABELS[t]} App Bundle", macos_app_archive_name(version, t)))
+            if macos_dmg_name(version, t) in discovered:
+                expected_archives.append((f"{TARGET_LABELS[t]} Disk Image", macos_dmg_name(version, t)))
+            if macos_pkg_name(version, t) in discovered:
+                expected_archives.append((f"{TARGET_LABELS[t]} Installer Package", macos_pkg_name(version, t)))
 
     missing = [name for _, name in expected_archives if name not in discovered]
     if missing:
@@ -381,7 +575,8 @@ def main() -> int:
     parser.add_argument("--target", default="host", help="Target name or 'host'")
     parser.add_argument("--bin", type=Path, default=None, help="Path to prebuilt binary")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "build" / "dist", help="Output distribution directory")
-    parser.add_argument("--macos-app", action="store_true", help="Build Forge.app macOS bundle")
+    parser.add_argument("--macos-app", action="store_true", help="Build Forge.app, .dmg, .pkg, and -app.tar.gz")
+    parser.add_argument("--keep-app", type=Path, default=None, help="Optional local path to preserve Forge.app copy")
     parser.add_argument("--archive", action="store_true", help="Create .tar.gz/.zip archive and SHA256SUMS.txt")
     parser.add_argument("--assemble", action="store_true", help="Assemble staged release archives, SHA256SUMS.txt, notes, and receipt")
     parser.add_argument("--staged-dir", type=Path, default=None, help="Input directory containing staged release archives")
@@ -430,7 +625,7 @@ def main() -> int:
     if args.macos_app:
         if not target.startswith("macos-"):
             raise SystemExit("--macos-app requires a macos-* target")
-        build_macos_app(out_dir, target, version, bin_path, args.archive)
+        build_macos_app(out_dir, target, version, bin_path, args.archive, args.keep_app.resolve() if args.keep_app else None)
     return 0
 
 

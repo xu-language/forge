@@ -217,6 +217,8 @@ jobs:
           path: |
             dist/staged/*.tar.gz
             dist/staged/*.zip
+            dist/staged/*.dmg
+            dist/staged/*.pkg
           if-no-files-found: error
 
   build-cross:

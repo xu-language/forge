@@ -1,11 +1,11 @@
 # Forge (天工)
 
-[![CI](https://github.com/xulang-org/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/xulang-org/forge/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/xulang-org/forge)](https://github.com/xulang-org/forge/releases/latest)
+[![CI](https://github.com/xu-language/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/xu-language/forge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/xu-language/forge)](https://github.com/xu-language/forge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 [![Website](https://img.shields.io/badge/website-forge.xulang.org-FB923C)](https://forge.xulang.org/zh/)
 
-[English](README.md) | 简体中文 | [官方网站](https://forge.xulang.org/zh/) | [下载发行版](https://github.com/xulang-org/forge/releases/latest)
+[English](README.md) | 简体中文 | [官方网站](https://forge.xulang.org/zh/) | [下载发行版](https://github.com/xu-language/forge/releases/latest)
 
 **Forge**（`org.xulang.forge`，中文名 **天工**）是从 XUOS 独立出来的纯 Xu 跨平台代码与文本编辑器，具备零外部仓库耦合、Piece Table 编辑引擎、多语言语法高亮和原生 GPU/帧缓冲工作台，隶属 [Xu 生态系统](https://xulang.org/zh/ecosystem/)。
 
@@ -44,14 +44,26 @@ Forge 内置 10 套主题皮肤，并在 [`skins/`](skins/) 目录附带 3 套�
 ./build/forge --skin tokyo-night --export-skin my-skin.skin.xun
 ```
 
-## 预编译下载
+## 桌面应用安装与启动
 
-前往 [GitHub Releases](https://github.com/xulang-org/forge/releases/latest) 下载全部 10 个目标平台的 SHA-256 校验发行包（含 macOS Apple Silicon / Intel 的 `Forge.app` 应用包、Linux x64/ARM64/RISC-V64/LoongArch64、Windows x64/ARM64 及 XUOS x64/ARM64 `.xex`），或访问 [forge.xulang.org/zh/install/](https://forge.xulang.org/zh/install/)。
+将 **Forge（天工）** 作为原生桌面应用安装，可直接从 **启动台 / 聚焦搜索 / `/Applications` / 访达右键「打开方式」**（macOS）、**双击无黑框 `forge.exe`**（Windows `WINDOWS_GUI`）或 **系统应用菜单**（Linux）启动：
+
+- **macOS（推荐）**：
+  ```bash
+  brew install --cask xu-language/tap/forge
+  ```
+  或前往 [GitHub Releases](https://github.com/xu-language/forge/releases/latest) 下载 `Forge-*-macos-*.dmg` / `Forge-*-macos-*.pkg`（或 `forge-*-macos-*-app.tar.gz`）。源码本地直装：`make install-app`（安装带 `Forge.icns` 图标与文件关联的 `/Applications/Forge.app`）。
+- **Windows（`x64` / `arm64`）**：下载 `forge-*-windows-*.zip` 解压后双击 `forge.exe`（`IMAGE_SUBSYSTEM_WINDOWS_GUI`，无后台黑框）。
+- **Linux（`x64` / `arm64` / `riscv64` / `loongarch64`）**：下载 `forge-*-linux-*.tar.gz` 解压后执行 `./install-desktop.sh` 注册 `forge.svg` 图标与 `forge.desktop`。
+- **XUOS（`x64` / `arm64`）**：下载 `forge-*-xuos-*.tar.gz`（`.xex` + `manifest.xun`）。
+
+完整产物与校验说明请访问 [forge.xulang.org/zh/install/](https://forge.xulang.org/zh/install/)。
 
 ## 构建与验证
 
 ```bash
 make build              # 构建宿主程序 build/forge
+make install-app        # 构建并安装 /Applications/Forge.app（macOS）
 make test               # 运行编辑引擎、工作台与大文件性能回归测试
 make bench              # 构建并运行原生大文件效率基准测试
 make smoke              # 运行无头自检与 CLI --check / --fmt 检查
