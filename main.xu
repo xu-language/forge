@@ -305,14 +305,25 @@ fn init_workbench_session(cfg fcore.ForgeConfig, opts &CliOptions, fonts &frend.
 fn dispatch_pointer_or_wheel(app $&fapp.ForgeApp, fonts $&frend.FontContext, ek int, ex int, ey int, ev int) bool {
     if ek == 1 { << app.handle_pointer_move(ex, ey, fonts) }
     if ek == 2 {
+        btn := ev & 0xFFFF
         mods := (ev >> 16) & 0xFF
-        << app.handle_pointer_down(ex, ey, mods, fonts)
+        if btn == 4 { << app.handle_middle_click(ex, ey, fonts) }
+        if btn == 1 || btn == 0 { << app.handle_pointer_down(ex, ey, mods, fonts) }
+        << false
     }
     if ek == 3 {
         app.handle_pointer_up()
         << false
     }
     if ek == 7 { << app.handle_wheel(ex, ey, ev) }
+    if ek == 10 {
+        app.window_focused = ev != 0
+        app.blink_tick = 0
+        app.cursor_phase_on = true
+        app.needs_full_redraw = true
+        << true
+    }
+    if ek == 11 { << app.handle_hwheel(ex, ey, ev, fonts) }
     << false
 }
 
@@ -629,6 +640,7 @@ fn main() {
             ev := read_ev_i32(&evs, off + 12)
             off += 16
             if ek == 1 {
+                plat.host_desktop_set_titlebar_drag($&win, app.is_titlebar_drag_region(ex, ey, $&fonts))
                 cshape := app.hover_cursor_shape(ex, ey)
                 if cshape != last_cur_shape {
                     last_cur_shape = cshape
@@ -639,6 +651,14 @@ fn main() {
                 code := ev & 0xFFFF
                 mods := (ev >> 16) & 0xFF
                 if app.handle_key_down(code, mods, &fonts) { dirty = true }
+            } else if ek == 12 {
+                if ev >= 0 && ev < win.pending_text.len {
+                    txt := win.pending_text[ev] + ""
+                    if app.handle_text_input(&txt, &fonts) { dirty = true }
+                }
+            } else if ek == 13 {
+                app.request_close_app()
+                dirty = true
             } else if ek == 8 {
                 $nw := app.width
                 $nh := app.height
@@ -654,15 +674,25 @@ fn main() {
             }
         }
         if win.pending_text.len > 0 {
-            for ti in 0:win.pending_text.len {
-                txt := win.pending_text[ti] + ""
-                if app.handle_text_input(&txt, &fonts) { dirty = true }
-            }
             win.pending_text = []string{}
+        }
+        if app.request_minimize {
+            app.request_minimize = false
+            plat.host_desktop_minimize($&win)
+        }
+        if app.request_toggle_max {
+            app.request_toggle_max = false
+            _ := plat.host_desktop_toggle_maximize($&win)
         }
         if dirty || app.needs_full_redraw {
             raster.reset_dirty()
             app.render($&raster, $&fonts)
+            $ix := 0
+            $iy := 0
+            $iw := 2
+            $ih := 16
+            app.ime_caret_rect($&fonts, $&ix, $&iy, $&iw, $&ih)
+            plat.host_desktop_set_ime_rect($&win, ix, iy, iw, ih)
             pi := app.active_pane_index()
             if pi >= 0 {
                 wt := app.panes[pi].doc.title + fcore.sel_s(app.panes[pi].doc.dirty, " * — Forge", " — Forge")

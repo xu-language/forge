@@ -5,31 +5,6 @@ fi18n #forge/i18n
 plat #forge/platform
 frend #forge/render
 
-pub fn draw_studio_btn(
-    raster $&plat.SwRaster,
-    fonts $&frend.FontContext,
-    th &fcore.EditorTheme,
-    x int,
-    y int,
-    w int,
-    h int,
-    rad int,
-    active bool,
-    label string
-) {
-    bg := fcore.sel_i(active, th.accent_rgb, th.surface_bg)
-    bdr := fcore.sel_i(active, th.accent_rgb, fcore.effective_border_rgb(th))
-    fg := fcore.sel_i(active, fcore.contrast_fg_for(bg), th.fg_rgb)
-    raster.fill_rounded_rect(x, y, w, h, rad, bg)
-    if !active {
-        raster.draw_rounded_border(x, y, w, h, rad, bdr)
-    }
-    tw := fonts.ui_text_width(11.0, &label)
-    tx := x + fcore.max_i(4, (w - tw) / 2)
-    ty := y + fcore.max_i(1, (h - 14) / 2)
-    _ := fonts.draw_ui_text(raster, tx, ty, 11.0, fg, 250, active, &label, x + 2, y + 1, x + w - 2, y + h - 1)
-}
-
 pub fn prefs_panel_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
     pw := fcore.min_i(STUDIO_W, win_w - 24)
     ph := fcore.min_i(STUDIO_H, win_h - fcore.TITLEBAR_H - fcore.STATUSBAR_H - 16)
@@ -56,94 +31,121 @@ pub fn prefs_panel_bounds_for_app(app &ForgeApp, out_x $&int, out_y $&int, out_w
 fn render_editor_settings_tab(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp, px int, py int, pw int, ph int) {
     th := &app.theme
     bdr := fcore.effective_border_rgb(th)
+    div_c := fcore.blend_rgb(bdr, th.elevated_bg, 155)
     lx := px + STUDIO_PAD_X
     bw := pw - STUDIO_PAD_X * 2
     by := py + PREFS_BODY_Y
     btn_r := fcore.clamp_i(th.corner_radius, 2, 6)
     cr := fcore.clamp_i(th.corner_radius, 3, 8)
+    loc := app.locale
 
     // 1. Scene Profiles
-    s_prof := fi18n.tr(app.locale, "forge.lbl_profile")
-    _ := fonts.draw_ui_text(raster, lx, by, 11.5, th.fg_rgb, 245, true, &s_prof, lx, by, lx + bw, by + 20)
+    s_prof := fi18n.tr(loc, "forge.lbl_profile")
+    _ := fonts.draw_ui_text_cy(raster, lx, by, 20, 11.5, th.fg_rgb, 245, true, &s_prof, lx, by, lx + bw, by + 20)
     profs := ["default", "coding", "writing", "presentation"]
+    prof_lbls := [
+        fi18n.tr(loc, "forge.prof_default"),
+        fi18n.tr(loc, "forge.prof_coding"),
+        fi18n.tr(loc, "forge.prof_writing"),
+        fi18n.tr(loc, "forge.prof_present")
+    ]
+    $prof_idx := -1
     for i in 0:4 {
-        draw_studio_btn(raster, fonts, th, lx + i * 101, by + PREFS_PROF_Y, 95, 26, btn_r, app.cfg.active_profile == profs[i], profs[i])
+        if app.cfg.active_profile == profs[i] { prof_idx = i }
     }
+    draw_seg_group(raster, fonts, th, lx, by + PREFS_PROF_Y, bw, 26, btn_r, &prof_lbls, prof_idx, app.hover_x, app.hover_y)
 
-    raster.fill_rect(lx, by + 58, bw, 1, bdr)
+    raster.fill_rect(lx, by + 60, bw, 1, div_c)
 
     // 2. Chrome Layout & Sidebar Side
-    s_chr := fi18n.tr(app.locale, "forge.lbl_chrome")
-    _ := fonts.draw_ui_text(raster, lx, by + 68, 11.5, th.fg_rgb, 245, true, &s_chr, lx, by + 66, lx + bw, by + 86)
-    clbls := ["Full", "Compact", "Zen"]
-    for ci in 0:3 {
-        draw_studio_btn(raster, fonts, th, lx + ci * 134, by + PREFS_CHROME_Y, 126, 26, btn_r, app.cfg.chrome_style == ci, clbls[ci])
-    }
-    tb_lbls := ["Top", "Bottom", "Auto", "Hidden"]
-    for tbi in 0:4 {
-        draw_studio_btn(raster, fonts, th, lx + tbi * 101, by + PREFS_TABBAR_Y, 95, 26, btn_r, app.cfg.tab_bar_mode == tbi, tb_lbls[tbi])
-    }
-    draw_studio_btn(raster, fonts, th, lx, by + PREFS_SIDE_Y, 194, 24, btn_r, !app.cfg.sidebar_right, "Sidebar Left")
-    draw_studio_btn(raster, fonts, th, lx + 202, by + PREFS_SIDE_Y, 194, 24, btn_r, app.cfg.sidebar_right, "Sidebar Right")
+    s_chr := fi18n.tr(loc, "forge.lbl_chrome")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 70, 20, 11.5, th.fg_rgb, 245, true, &s_chr, lx, by + 70, lx + bw, by + 90)
+    clbls := [fi18n.tr(loc, "forge.chr_full"), fi18n.tr(loc, "forge.chr_compact"), fi18n.tr(loc, "forge.chr_zen")]
+    draw_seg_group(raster, fonts, th, lx, by + PREFS_CHROME_Y, bw, 26, btn_r, &clbls, app.cfg.chrome_style, app.hover_x, app.hover_y)
+    tb_lbls := [
+        fi18n.tr(loc, "forge.tb_top"),
+        fi18n.tr(loc, "forge.tb_bottom"),
+        fi18n.tr(loc, "forge.tb_auto"),
+        fi18n.tr(loc, "forge.tb_hidden")
+    ]
+    draw_seg_group(raster, fonts, th, lx, by + PREFS_TABBAR_Y, bw, 26, btn_r, &tb_lbls, app.cfg.tab_bar_mode, app.hover_x, app.hover_y)
+    side_lbls := [fi18n.tr(loc, "forge.sb_left"), fi18n.tr(loc, "forge.sb_right")]
+    draw_seg_group(raster, fonts, th, lx, by + PREFS_SIDE_Y, bw, 26, btn_r, &side_lbls, fcore.sel_i(app.cfg.sidebar_right, 1, 0), app.hover_x, app.hover_y)
 
-    raster.fill_rect(lx, by + 194, bw, 1, bdr)
+    raster.fill_rect(lx, by + 192, bw, 1, div_c)
 
     // 3. Font Size & Flexible Line Height
-    s_fnt := fi18n.tr(app.locale, "forge.lbl_font") + ": " + str(app.cfg.font_size) + "px · " + str(app.cfg.line_height_pct) + "%"
-    _ := fonts.draw_ui_text(raster, lx, by + 204, 11.5, th.fg_rgb, 245, true, &s_fnt, lx, by + 202, lx + bw, by + 222)
-    draw_studio_btn(raster, fonts, th, lx, by + PREFS_FONT_Y, 56, 26, btn_r, false, "A-")
-    draw_studio_btn(raster, fonts, th, lx + 62, by + PREFS_FONT_Y, 56, 26, btn_r, false, "A+")
-    draw_studio_btn(raster, fonts, th, lx + 128, by + PREFS_FONT_Y, 48, 26, btn_r, false, "-5%")
-    draw_studio_btn(raster, fonts, th, lx + 180, by + PREFS_FONT_Y, 48, 26, btn_r, false, "+5%")
-    lhs := [110, 125, 145]
+    s_fnt := fi18n.tr(loc, "forge.lbl_font")
+    fnt_val := str(app.cfg.font_size) + "px · " + str(app.cfg.line_height_pct) + "%"
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 202, 20, 11.5, th.fg_rgb, 245, true, &s_fnt, lx, by + 202, lx + bw - 100, by + 222)
+    fvw := fonts.mono_text_width(10.5, &fnt_val)
+    _ := fonts.draw_mono_text_cy(raster, lx + bw - fvw, by + 202, 20, 10.5, th.muted_rgb, 235, false, &fnt_val, lx + bw - 120, by + 202, lx + bw, by + 222)
+    draw_tonal_btn(raster, fonts, th, lx, by + PREFS_FONT_Y, 56, 26, btn_r, "A-", true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 62, by + PREFS_FONT_Y, 56, 26, btn_r, "A+", true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 128, by + PREFS_FONT_Y, 48, 26, btn_r, "-5%", true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 180, by + PREFS_FONT_Y, 48, 26, btn_r, "+5%", true, app.hover_x, app.hover_y)
     lh_lbls := ["110%", "125%", "145%"]
-    for li in 0:3 {
-        draw_studio_btn(raster, fonts, th, lx + 236 + li * 54, by + PREFS_FONT_Y, 50, 26, btn_r, app.cfg.line_height_pct == lhs[li], lh_lbls[li])
-    }
+    $lh_idx := -1
+    if app.cfg.line_height_pct == 110 { lh_idx = 0 }
+    else if app.cfg.line_height_pct == 125 { lh_idx = 1 }
+    else if app.cfg.line_height_pct == 145 { lh_idx = 2 }
+    draw_seg_group(raster, fonts, th, lx + 236, by + PREFS_FONT_Y, bw - 236, 26, btn_r, &lh_lbls, lh_idx, app.hover_x, app.hover_y)
 
-    // 4. Flexible Tab Size (1..8) & Cursor Shape
-    s_ed := fi18n.tr(app.locale, "forge.lbl_editor") + " (Tab " + str(app.cfg.tab_size) + ")"
-    _ := fonts.draw_ui_text(raster, lx, by + 266, 11.5, th.fg_rgb, 245, true, &s_ed, lx, by + 264, lx + bw, by + 284)
-    draw_studio_btn(raster, fonts, th, lx, by + PREFS_TAB_Y, 38, 26, btn_r, false, "-")
-    draw_studio_btn(raster, fonts, th, lx + 42, by + PREFS_TAB_Y, 38, 26, btn_r, false, "+")
-    draw_studio_btn(raster, fonts, th, lx + 86, by + PREFS_TAB_Y, 52, 26, btn_r, app.cfg.tab_size == 2, "2")
-    draw_studio_btn(raster, fonts, th, lx + 142, by + PREFS_TAB_Y, 52, 26, btn_r, app.cfg.tab_size == 4, "4")
-    draw_studio_btn(raster, fonts, th, lx + 204, by + PREFS_TAB_Y, 92, 26, btn_r, app.cfg.insert_spaces, "Spaces")
-    draw_studio_btn(raster, fonts, th, lx + 302, by + PREFS_TAB_Y, 94, 26, btn_r, !app.cfg.insert_spaces, "Tabs")
+    raster.fill_rect(lx, by + 260, bw, 1, div_c)
 
-    c_lbls := ["Bar", "Block", "Underline"]
-    for csi in 0:3 {
-        draw_studio_btn(raster, fonts, th, lx + csi * 96, by + PREFS_CUR_Y, 90, 26, btn_r, app.cfg.cursor_shape == csi, c_lbls[csi])
-    }
-    draw_studio_btn(raster, fonts, th, lx + 300, by + PREFS_CUR_Y, 96, 26, btn_r, app.cfg.cursor_blink, "Blink")
+    // 4. Flexible Tab Size (1..16) & Cursor Shape
+    s_ed := fi18n.tr(loc, "forge.lbl_editor")
+    ed_val := str(app.cfg.tab_size) + " · " + fcore.sel_s(app.cfg.insert_spaces, fi18n.tr(loc, "forge.ind_spaces"), fi18n.tr(loc, "forge.ind_tabs"))
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 270, 20, 11.5, th.fg_rgb, 245, true, &s_ed, lx, by + 270, lx + bw - 100, by + 290)
+    evw := fonts.mono_text_width(10.5, &ed_val)
+    _ := fonts.draw_mono_text_cy(raster, lx + bw - evw, by + 270, 20, 10.5, th.muted_rgb, 235, false, &ed_val, lx + bw - 140, by + 270, lx + bw, by + 290)
+    draw_tonal_btn(raster, fonts, th, lx, by + PREFS_TAB_Y, 38, 26, btn_r, "-", true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 42, by + PREFS_TAB_Y, 38, 26, btn_r, "+", true, app.hover_x, app.hover_y)
+    tab_lbls := ["2", "4"]
+    $tab_idx := -1
+    if app.cfg.tab_size == 2 { tab_idx = 0 }
+    else if app.cfg.tab_size == 4 { tab_idx = 1 }
+    draw_seg_group(raster, fonts, th, lx + 86, by + PREFS_TAB_Y, 108, 26, btn_r, &tab_lbls, tab_idx, app.hover_x, app.hover_y)
+    ind_lbls := [fi18n.tr(loc, "forge.ind_spaces"), fi18n.tr(loc, "forge.ind_tabs")]
+    draw_seg_group(raster, fonts, th, lx + 204, by + PREFS_TAB_Y, bw - 204, 26, btn_r, &ind_lbls, fcore.sel_i(app.cfg.insert_spaces, 0, 1), app.hover_x, app.hover_y)
 
-    raster.fill_rect(lx, by + 362, bw, 1, bdr)
+    c_lbls := [fi18n.tr(loc, "forge.cur_bar"), fi18n.tr(loc, "forge.cur_block"), fi18n.tr(loc, "forge.cur_under")]
+    draw_seg_group(raster, fonts, th, lx, by + PREFS_CUR_Y, 288, 26, btn_r, &c_lbls, app.cfg.cursor_shape, app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 296, by + PREFS_CUR_Y, bw - 296, 26, btn_r, app.cfg.cursor_blink, fi18n.tr(loc, "forge.cur_blink"), app.hover_x, app.hover_y)
 
-    // 5. View Toggles
-    s_vw := fi18n.tr(app.locale, "forge.lbl_views")
-    _ := fonts.draw_ui_text(raster, lx, by + 372, 11.5, th.fg_rgb, 245, true, &s_vw, lx, by + 370, lx + bw, by + 390)
-    draw_studio_btn(raster, fonts, th, lx, by + PREFS_VIEW1_Y, 126, 26, btn_r, app.cfg.show_line_numbers, "Line Numbers")
-    draw_studio_btn(raster, fonts, th, lx + 134, by + PREFS_VIEW1_Y, 126, 26, btn_r, app.cfg.relative_line_numbers, "Relative #")
-    draw_studio_btn(raster, fonts, th, lx + 268, by + PREFS_VIEW1_Y, 128, 26, btn_r, app.cfg.show_minimap, "Minimap")
-    draw_studio_btn(raster, fonts, th, lx, by + PREFS_VIEW2_Y, 126, 26, btn_r, app.cfg.show_indent_guides, "Indent Guides")
-    draw_studio_btn(raster, fonts, th, lx + 134, by + PREFS_VIEW2_Y, 126, 26, btn_r, app.cfg.auto_close_pairs, "Auto Pairs")
-    draw_studio_btn(raster, fonts, th, lx + 268, by + PREFS_VIEW2_Y, 128, 26, btn_r, app.cfg.show_statusbar, "Status Bar")
+    raster.fill_rect(lx, by + 360, bw, 1, div_c)
 
-    raster.fill_rect(lx, by + 468, bw, 1, bdr)
+    // 5. View & Editing Toggles (10 toggles cleanly arranged)
+    s_vw := fi18n.tr(loc, "forge.lbl_views")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 370, 20, 11.5, th.fg_rgb, 245, true, &s_vw, lx, by + 370, lx + bw, by + 390)
+    draw_toggle_chip(raster, fonts, th, lx, by + PREFS_VIEW1_Y, 126, 26, btn_r, app.cfg.show_line_numbers, fi18n.tr(loc, "forge.vw_linenum"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 134, by + PREFS_VIEW1_Y, 126, 26, btn_r, app.cfg.relative_line_numbers, fi18n.tr(loc, "forge.vw_relnum"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 268, by + PREFS_VIEW1_Y, bw - 268, 26, btn_r, app.cfg.show_minimap, fi18n.tr(loc, "forge.vw_minimap"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx, by + PREFS_VIEW2_Y, 126, 26, btn_r, app.cfg.show_indent_guides, fi18n.tr(loc, "forge.vw_guides"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 134, by + PREFS_VIEW2_Y, 126, 26, btn_r, app.cfg.show_statusbar, fi18n.tr(loc, "forge.vw_status"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 268, by + PREFS_VIEW2_Y, bw - 268, 26, btn_r, app.cfg.word_wrap, fi18n.tr(loc, "forge.vw_wrap"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx, by + PREFS_VIEW3_Y, 94, 26, btn_r, app.cfg.auto_close_pairs, fi18n.tr(loc, "forge.vw_pairs"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 100, by + PREFS_VIEW3_Y, 94, 26, btn_r, app.cfg.auto_indent, fi18n.tr(loc, "forge.vw_autoind"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 200, by + PREFS_VIEW3_Y, 94, 26, btn_r, app.cfg.trim_trailing_whitespace, fi18n.tr(loc, "forge.vw_trimws"), app.hover_x, app.hover_y)
+    draw_toggle_chip(raster, fonts, th, lx + 300, by + PREFS_VIEW3_Y, bw - 300, 26, btn_r, app.cfg.final_newline, fi18n.tr(loc, "forge.vw_finalnl"), app.hover_x, app.hover_y)
+
+    raster.fill_rect(lx, by + 492, bw, 1, div_c)
 
     // 6. Live Interface Language Switcher
-    s_loc := fi18n.tr(app.locale, "forge.lbl_locale")
-    _ := fonts.draw_ui_text(raster, lx, by + 478, 11.5, th.fg_rgb, 245, true, &s_loc, lx, by + 476, lx + bw, by + 496)
-    draw_studio_btn(raster, fonts, th, lx, by + PREFS_LOC_Y, 126, 26, btn_r, app.locale == fi18n.LOCALE_ZH, "简体中文")
-    draw_studio_btn(raster, fonts, th, lx + 134, by + PREFS_LOC_Y, 126, 26, btn_r, app.locale == fi18n.LOCALE_EN, "English")
-    draw_studio_btn(raster, fonts, th, lx + 268, by + PREFS_LOC_Y, 128, 26, btn_r, app.locale == fi18n.LOCALE_JA, "日本語")
+    s_loc := fi18n.tr(loc, "forge.lbl_locale")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 504, 20, 11.5, th.fg_rgb, 245, true, &s_loc, lx, by + 504, lx + bw, by + 524)
+    loc_lbls := ["简体中文", "English", "日本語"]
+    $loc_idx := 1
+    if loc == fi18n.LOCALE_ZH { loc_idx = 0 }
+    else if loc == fi18n.LOCALE_JA { loc_idx = 2 }
+    draw_seg_group(raster, fonts, th, lx, by + PREFS_LOC_Y, bw, 26, btn_r, &loc_lbls, loc_idx, app.hover_x, app.hover_y)
 
     // Footer Actions
     fy := py + ph - STUDIO_FOOTER_OFF
-    raster.fill_rect(lx, fy - 10, bw, 1, bdr)
-    draw_studio_btn(raster, fonts, th, lx, fy, 150, STUDIO_FOOTER_H, cr, false, fi18n.tr(app.locale, "forge.btn_reset_all"))
-    save_lbl := fcore.sel_s(app.prefs_saved_flash, fi18n.tr(app.locale, "forge.saved_ok"), fi18n.tr(app.locale, "forge.save_cfg"))
-    draw_studio_btn(raster, fonts, th, lx + 158, fy, bw - 158, STUDIO_FOOTER_H, cr, true, save_lbl)
+    raster.fill_rect(lx, fy - 10, bw, 1, div_c)
+    draw_tonal_btn(raster, fonts, th, lx, fy, 150, STUDIO_FOOTER_H, cr, fi18n.tr(loc, "forge.btn_reset_all"), true, app.hover_x, app.hover_y)
+    save_lbl := fcore.sel_s(app.prefs_saved_flash, fi18n.tr(loc, "forge.saved_ok"), fi18n.tr(loc, "forge.save_cfg"))
+    draw_primary_btn(raster, fonts, th, lx + 158, fy, bw - 158, STUDIO_FOOTER_H, cr, save_lbl, true, app.hover_x, app.hover_y)
 }
 
 pub fn render_prefs_drawer(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
@@ -159,44 +161,41 @@ pub fn render_prefs_drawer(raster $&plat.SwRaster, fonts $&frend.FontContext, ap
     if docked {
         raster.fill_rect(px, py, pw, ph, th.elevated_bg)
         raster.fill_rect(px, py, 1, ph, bdr)
-        raster.fill_rect(px + 1, py, pw - 1, 39, th.surface_bg)
-        raster.fill_rect(px + 1, py + 39, pw - 1, 1, bdr)
+        raster.fill_rect(px + 1, py, pw - 1, STUDIO_HDR_H - 1, th.surface_bg)
+        raster.fill_rect(px + 1, py + STUDIO_HDR_H - 1, pw - 1, 1, bdr)
     } else {
         cr := fcore.clamp_i(th.corner_radius, 4, 12)
         raster.fill_soft_shadow(px, py, pw, ph, cr, 14, fcore.sel_i(th.is_dark, 110, 56))
         raster.fill_rounded_rect(px, py, pw, ph, cr, th.elevated_bg)
         raster.draw_rounded_border(px, py, pw, ph, cr, bdr)
-        raster.fill_rounded_top_rect(px + 1, py + 1, pw - 2, 38, fcore.max_i(2, cr - 1), th.surface_bg)
-        raster.fill_rect(px + 1, py + 39, pw - 2, 1, bdr)
+        raster.fill_rounded_top_rect(px + 1, py + 1, pw - 2, STUDIO_HDR_H - 2, fcore.max_i(2, cr - 1), th.surface_bg)
+        raster.fill_rect(px + 1, py + STUDIO_HDR_H - 1, pw - 2, 1, bdr)
     }
 
-    seg_x := px + 12
-    seg_y := py + 7
-    seg_w := 248
-    seg_h := 26
-    seg_r := fcore.clamp_i(th.corner_radius, 3, 7)
-    raster.fill_rounded_rect(seg_x, seg_y, seg_w, seg_h, seg_r, th.canvas_bg)
-    raster.draw_rounded_border(seg_x, seg_y, seg_w, seg_h, seg_r, bdr)
-    draw_studio_btn(raster, fonts, th, seg_x + 2, seg_y + 2, 120, 22, fcore.max_i(2, seg_r - 1), app.prefs_tab == 0, fi18n.tr(app.locale, "forge.tab_skins"))
-    draw_studio_btn(raster, fonts, th, seg_x + 126, seg_y + 2, 120, 22, fcore.max_i(2, seg_r - 1), app.prefs_tab == 1, fi18n.tr(app.locale, "forge.tab_editor"))
+    seg_lbls := [fi18n.tr(app.locale, "forge.tab_skins"), fi18n.tr(app.locale, "forge.tab_editor")]
+    draw_seg_group(raster, fonts, th, px + 12, py + 4, 248, 25, fcore.clamp_i(th.corner_radius, 3, 7), &seg_lbls, app.prefs_tab, app.hover_x, app.hover_y)
 
-    // Pin / Dock Toggle Button
-    pnx := px + pw - 66
-    pny := py + 7
-    pn_hov := app.hover_x >= pnx && app.hover_x < pnx + 26 && app.hover_y >= pny && app.hover_y < pny + 26
-    if pn_hov || docked {
-        raster.fill_rounded_rect(pnx, pny, 26, 26, fcore.clamp_i(th.corner_radius, 2, 6), fcore.sel_i(docked, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 45), th.elevated_bg))
+    // Calm Pin / Dock Toggle Button
+    pnx := px + pw - 64
+    pny := py + 4
+    pn_hov := app.hover_x >= pnx && app.hover_x < pnx + 25 && app.hover_y >= pny && app.hover_y < pny + 25
+    pn_r := fcore.clamp_i(th.corner_radius, 2, 6)
+    if docked {
+        raster.fill_rounded_rect(pnx, pny, 25, 25, pn_r, fcore.blend_rgb(th.fg_rgb, th.elevated_bg, fcore.sel_i(pn_hov, 34, 24)))
+        raster.draw_rounded_border(pnx, pny, 25, 25, pn_r, fcore.blend_rgb(th.fg_rgb, bdr, 65))
+    } else if pn_hov {
+        raster.fill_rounded_rect(pnx, pny, 25, 25, pn_r, th.elevated_bg)
     }
-    raster.draw_vec_pin(pnx + 8, pny + 8, fcore.sel_i(docked, th.accent_rgb, th.muted_rgb), docked)
+    raster.draw_vec_pin(pnx + 7, pny + 7, fcore.sel_i(docked || pn_hov, th.fg_rgb, th.muted_rgb), docked)
 
     // Close Button
-    clx := px + pw - 36
-    cly := py + 7
-    cl_hov := app.hover_x >= clx && app.hover_x < clx + 26 && app.hover_y >= cly && app.hover_y < cly + 26
+    clx := px + pw - 35
+    cly := py + 4
+    cl_hov := app.hover_x >= clx && app.hover_x < clx + 25 && app.hover_y >= cly && app.hover_y < cly + 25
     if cl_hov {
-        raster.fill_rounded_rect(clx, cly, 26, 26, fcore.clamp_i(th.corner_radius, 2, 6), th.elevated_bg)
+        raster.fill_rounded_rect(clx, cly, 25, 25, pn_r, th.elevated_bg)
     }
-    raster.draw_vec_close(clx + 13, cly + 13, 4, fcore.sel_i(cl_hov, th.fg_rgb, th.muted_rgb))
+    raster.draw_vec_close(clx + 12, cly + 12, 4, fcore.sel_i(cl_hov, th.fg_rgb, th.muted_rgb))
 
     if app.prefs_tab == 0 {
         render_skin_studio_tab(raster, fonts, app, px, py, pw, ph)
@@ -212,26 +211,26 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
     $ph := 0
     prefs_panel_bounds_for_app(app, $&px, $&py, $&pw, $&ph)
     if !fcore.rect_contains(px, py, pw, ph, mx, my) {
-        if app.effective_studio_dock_w() > 0 {
-            // Docked side-by-side: let clicks pass straight to the editor!
-            << false
-        }
+        if app.effective_studio_dock_w() > 0 { << false }
         app.close_studio_drawer()
         << true
     }
-    if mx >= px + pw - 38 && my <= py + 38 {
+    if mx >= px + pw - 38 && my <= py + STUDIO_HDR_H {
         app.close_studio_drawer()
         << true
     }
-    if mx >= px + pw - 68 && mx < px + pw - 38 && my <= py + 38 {
+    if mx >= px + pw - 68 && mx < px + pw - 38 && my <= py + STUDIO_HDR_H {
         app.cfg.studio_docked = !app.cfg.studio_docked
         app.needs_full_redraw = true
         << true
     }
-    if my >= py + 6 && my <= py + 34 && mx >= px + 12 && mx <= px + 260 {
-        app.prefs_tab = fcore.sel_i(mx < px + 136, 0, 1)
-        app.clear_studio_focus()
-        app.needs_full_redraw = true
+    if my >= py + 3 && my <= py + STUDIO_HDR_H - 2 && mx >= px + 12 && mx < px + 260 {
+        idx := seg_group_hit(mx, px + 12, 248, 2)
+        if idx >= 0 {
+            app.prefs_tab = idx
+            app.clear_studio_focus()
+            app.needs_full_redraw = true
+        }
         << true
     }
     if app.prefs_tab == 0 {
@@ -244,12 +243,12 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
     app.prefs_saved_flash = false
     if my >= by + PREFS_PROF_Y && my <= by + PREFS_PROF_Y + 26 {
         profs := ["default", "coding", "writing", "presentation"]
-        idx := studio_row_seg_hit(mx, lx, 101, 4)
+        idx := seg_group_hit(mx, lx, bw, 4)
         if idx >= 0 { _ := app.apply_profile(profs[idx]) }
         << true
     }
     if my >= by + PREFS_CHROME_Y && my <= by + PREFS_CHROME_Y + 26 {
-        ci := studio_row_seg_hit(mx, lx, 134, 3)
+        ci := seg_group_hit(mx, lx, bw, 3)
         if ci >= 0 {
             app.cfg.chrome_style = ci
             app.sidebar_open = app.cfg.show_sidebar && ci != fcore.CHROME_ZEN
@@ -258,16 +257,19 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
         << true
     }
     if my >= by + PREFS_TABBAR_Y && my <= by + PREFS_TABBAR_Y + 26 {
-        tbi := studio_row_seg_hit(mx, lx, 101, 4)
+        tbi := seg_group_hit(mx, lx, bw, 4)
         if tbi >= 0 {
             app.cfg.tab_bar_mode = tbi
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + PREFS_SIDE_Y && my <= by + PREFS_SIDE_Y + 24 {
-        app.cfg.sidebar_right = mx >= lx + 198
-        app.needs_full_redraw = true
+    if my >= by + PREFS_SIDE_Y && my <= by + PREFS_SIDE_Y + 26 {
+        si := seg_group_hit(mx, lx, bw, 2)
+        if si >= 0 {
+            app.cfg.sidebar_right = si == 1
+            app.needs_full_redraw = true
+        }
         << true
     }
     if my >= by + PREFS_FONT_Y && my <= by + PREFS_FONT_Y + 26 {
@@ -276,7 +278,7 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
         else if mx < lx + 178 { app.cfg.line_height_pct = fcore.clamp_i(app.cfg.line_height_pct - 5, 95, 200) }
         else if mx < lx + 232 { app.cfg.line_height_pct = fcore.clamp_i(app.cfg.line_height_pct + 5, 95, 200) }
         else {
-            li := studio_row_seg_hit(mx, lx + 236, 54, 3)
+            li := seg_group_hit(mx, lx + 236, bw - 236, 3)
             lhs := [110, 125, 145]
             if li >= 0 { app.cfg.line_height_pct = lhs[li] }
         }
@@ -286,15 +288,20 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
     if my >= by + PREFS_TAB_Y && my <= by + PREFS_TAB_Y + 26 {
         if mx < lx + 40 { app.cfg.tab_size = fcore.clamp_i(app.cfg.tab_size - 1, 1, 16) }
         else if mx < lx + 82 { app.cfg.tab_size = fcore.clamp_i(app.cfg.tab_size + 1, 1, 16) }
-        else if mx < lx + 140 { app.cfg.tab_size = 2 }
-        else if mx < lx + 198 { app.cfg.tab_size = 4 }
-        else { app.cfg.insert_spaces = mx < lx + 300 }
+        else if mx < lx + 196 {
+            ti := seg_group_hit(mx, lx + 86, 108, 2)
+            if ti == 0 { app.cfg.tab_size = 2 }
+            else if ti == 1 { app.cfg.tab_size = 4 }
+        } else {
+            ii := seg_group_hit(mx, lx + 204, bw - 204, 2)
+            if ii >= 0 { app.cfg.insert_spaces = ii == 0 }
+        }
         app.needs_full_redraw = true
         << true
     }
     if my >= by + PREFS_CUR_Y && my <= by + PREFS_CUR_Y + 26 {
-        if mx < lx + 294 {
-            csi := studio_row_seg_hit(mx, lx, 96, 3)
+        if mx < lx + 292 {
+            csi := seg_group_hit(mx, lx, 288, 3)
             if csi >= 0 { app.cfg.cursor_shape = csi }
         } else {
             app.cfg.cursor_blink = !app.cfg.cursor_blink
@@ -304,26 +311,38 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
     }
     if my >= by + PREFS_VIEW1_Y && my <= by + PREFS_VIEW1_Y + 26 {
         if mx < lx + 130 { app.cfg.show_line_numbers = !app.cfg.show_line_numbers }
-        else if mx < lx + 264 { app.cfg.relative_line_numbers = !app.cfg.relative_line_numbers }
+        else if mx < lx + 264 {
+            app.cfg.relative_line_numbers = !app.cfg.relative_line_numbers
+            if app.cfg.relative_line_numbers { app.cfg.show_line_numbers = true }
+        }
         else { app.cfg.show_minimap = !app.cfg.show_minimap }
         app.needs_full_redraw = true
         << true
     }
     if my >= by + PREFS_VIEW2_Y && my <= by + PREFS_VIEW2_Y + 26 {
         if mx < lx + 130 { app.cfg.show_indent_guides = !app.cfg.show_indent_guides }
-        else if mx < lx + 264 { app.cfg.auto_close_pairs = !app.cfg.auto_close_pairs }
-        else { app.cfg.show_statusbar = !app.cfg.show_statusbar }
+        else if mx < lx + 264 { app.cfg.show_statusbar = !app.cfg.show_statusbar }
+        else { app.cfg.word_wrap = !app.cfg.word_wrap }
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_VIEW3_Y && my <= by + PREFS_VIEW3_Y + 26 {
+        if mx < lx + 97 { app.cfg.auto_close_pairs = !app.cfg.auto_close_pairs }
+        else if mx < lx + 197 { app.cfg.auto_indent = !app.cfg.auto_indent }
+        else if mx < lx + 297 { app.cfg.trim_trailing_whitespace = !app.cfg.trim_trailing_whitespace }
+        else { app.cfg.final_newline = !app.cfg.final_newline }
         app.needs_full_redraw = true
         << true
     }
     if my >= by + PREFS_LOC_Y && my <= by + PREFS_LOC_Y + 26 {
-        if mx < lx + 130 {
+        li := seg_group_hit(mx, lx, bw, 3)
+        if li == 0 {
             app.locale = fi18n.LOCALE_ZH
             app.cfg.locale_tag = "zh-CN"
-        } else if mx < lx + 264 {
+        } else if li == 1 {
             app.locale = fi18n.LOCALE_EN
             app.cfg.locale_tag = "en-US"
-        } else {
+        } else if li == 2 {
             app.locale = fi18n.LOCALE_JA
             app.cfg.locale_tag = "ja-JP"
         }
@@ -332,12 +351,9 @@ pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontConte
     }
     fy := py + ph - STUDIO_FOOTER_OFF
     if my >= fy && my <= fy + STUDIO_FOOTER_H {
-        if mx < lx + 150 { app.reset_custom_ui_overrides() }
+        if mx < lx + 154 { app.reset_custom_ui_overrides() }
         else if mx <= lx + bw {
-            if plat.platform_save_config(&app.cfg) {
-                app.prefs_saved_flash = true
-                app.needs_full_redraw = true
-            }
+            _ := app.save_user_config()
         }
         << true
     }

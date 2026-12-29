@@ -95,29 +95,54 @@ pub fn (d $&TextDocument) move_end(extend_sel bool) {
 }
 
 pub fn (d $&TextDocument) move_doc_start(extend_sel bool) {
-    anc := fcore.sel_i(extend_sel && d.cursors.len > 0, d.cursors[0].anchor, 0)
+    $anc := 0
+    if extend_sel && d.cursors.len > 0 { anc = d.cursors[0].anchor }
     d.cursors = [Cursor{anchor: anc, head: 0, desired_vcol: -1}]
 }
 
 pub fn (d $&TextDocument) move_doc_end(extend_sel bool) {
     end_p := d.table.total_len
-    anc := fcore.sel_i(extend_sel && d.cursors.len > 0, d.cursors[0].anchor, end_p)
+    $anc := end_p
+    if extend_sel && d.cursors.len > 0 { anc = d.cursors[0].anchor }
     d.cursors = [Cursor{anchor: anc, head: end_p, desired_vcol: -1}]
+}
+
+fn word_cp_class(cp int) int {
+    if cp == 32 || cp == 9 || cp == 10 || cp == 13 { << 0 }
+    if cp >= 128 { << 2 }
+    if fcore.is_word_byte(cp) { << 1 }
+    << 3
 }
 
 pub fn (d $&TextDocument) move_word_left(extend_sel bool) {
     if d.cursors.len == 0 { << }
     c := d.cursors[0]
-    $pos := c.head
+    pos := c.head
     if pos <= 0 { << }
     win_start := fcore.max_i(0, pos - 256)
     chunk := d.table.slice(win_start, pos)
     $i := chunk.len
-    while i > 0 && !fcore.is_word_byte(chunk[i - 1] & 255) {
-        if (chunk[i - 1] & 255) == 10 && i < chunk.len { <- }
-        i -= 1
+    while i > 0 {
+        prev := fcore.utf8_prev_char_start(&chunk, i)
+        $step := 1
+        cp := fcore.utf8_decode_at(&chunk, prev, $&step)
+        if cp == 10 && i < chunk.len { <- }
+        if word_cp_class(cp) != 0 { <- }
+        i = prev
     }
-    while i > 0 && fcore.is_word_byte(chunk[i - 1] & 255) { i -= 1 }
+    if i > 0 {
+        p0 := fcore.utf8_prev_char_start(&chunk, i)
+        $st0 := 1
+        cls0 := word_cp_class(fcore.utf8_decode_at(&chunk, p0, $&st0))
+        i = p0
+        while i > 0 {
+            prev := fcore.utf8_prev_char_start(&chunk, i)
+            $step := 1
+            cp := fcore.utf8_decode_at(&chunk, prev, $&step)
+            if word_cp_class(cp) != cls0 { <- }
+            i = prev
+        }
+    }
     np := win_start + i
     anc := fcore.sel_i(extend_sel, c.anchor, np)
     d.cursors = [Cursor{anchor: anc, head: np, desired_vcol: -1}]
@@ -126,16 +151,29 @@ pub fn (d $&TextDocument) move_word_left(extend_sel bool) {
 pub fn (d $&TextDocument) move_word_right(extend_sel bool) {
     if d.cursors.len == 0 { << }
     c := d.cursors[0]
-    $pos := c.head
+    pos := c.head
     if pos >= d.table.total_len { << }
     win_end := fcore.min_i(d.table.total_len, pos + 256)
     chunk := d.table.slice(pos, win_end)
     $i := 0
-    while i < chunk.len && !fcore.is_word_byte(chunk[i] & 255) {
-        if (chunk[i] & 255) == 10 && i > 0 { <- }
-        i += 1
+    while i < chunk.len {
+        $step := 1
+        cp := fcore.utf8_decode_at(&chunk, i, $&step)
+        if cp == 10 && i > 0 { <- }
+        if word_cp_class(cp) != 0 { <- }
+        i = fcore.utf8_next_char_end(&chunk, i)
     }
-    while i < chunk.len && fcore.is_word_byte(chunk[i] & 255) { i += 1 }
+    if i < chunk.len {
+        $st0 := 1
+        cls0 := word_cp_class(fcore.utf8_decode_at(&chunk, i, $&st0))
+        i = fcore.utf8_next_char_end(&chunk, i)
+        while i < chunk.len {
+            $step := 1
+            cp := fcore.utf8_decode_at(&chunk, i, $&step)
+            if word_cp_class(cp) != cls0 { <- }
+            i = fcore.utf8_next_char_end(&chunk, i)
+        }
+    }
     np := pos + i
     anc := fcore.sel_i(extend_sel, c.anchor, np)
     d.cursors = [Cursor{anchor: anc, head: np, desired_vcol: -1}]
@@ -157,16 +195,37 @@ pub fn (d $&TextDocument) select_word_at(offset int) {
         d.cursors = [Cursor{anchor: ls, head: ls, desired_vcol: -1}]
         <<
     }
-    ci := fcore.clamp_i(col, 0, ln.len - 1)
-    is_w := fcore.is_word_byte(ln[ci] & 255)
+    $ci := fcore.clamp_i(col, 0, ln.len - 1)
+    while ci > 0 && ((ln[ci] & 192) == 128) { ci -= 1 }
+    $st0 := 1
+    cp0 := fcore.utf8_decode_at(&ln, ci, $&st0)
+    cls0 := word_cp_class(cp0)
     $s := ci
-    $e := ci + 1
-    if is_w {
-        while s > 0 && fcore.is_word_byte(ln[s - 1] & 255) { s -= 1 }
-        while e < ln.len && fcore.is_word_byte(ln[e] & 255) { e += 1 }
+    $e := fcore.utf8_next_char_end(&ln, ci)
+    if cls0 == 1 || cls0 == 2 {
+        while s > 0 {
+            prev := fcore.utf8_prev_char_start(&ln, s)
+            $step := 1
+            if word_cp_class(fcore.utf8_decode_at(&ln, prev, $&step)) != cls0 { <- }
+            s = prev
+        }
+        while e < ln.len {
+            $step := 1
+            if word_cp_class(fcore.utf8_decode_at(&ln, e, $&step)) != cls0 { <- }
+            e = fcore.utf8_next_char_end(&ln, e)
+        }
     } else {
-        while s > 0 && !fcore.is_word_byte(ln[s - 1] & 255) && (ln[s - 1] & 255) == (ln[ci] & 255) { s -= 1 }
-        while e < ln.len && !fcore.is_word_byte(ln[e] & 255) && (ln[e] & 255) == (ln[ci] & 255) { e += 1 }
+        while s > 0 {
+            prev := fcore.utf8_prev_char_start(&ln, s)
+            $step := 1
+            if fcore.utf8_decode_at(&ln, prev, $&step) != cp0 { <- }
+            s = prev
+        }
+        while e < ln.len {
+            $step := 1
+            if fcore.utf8_decode_at(&ln, e, $&step) != cp0 { <- }
+            e = fcore.utf8_next_char_end(&ln, e)
+        }
     }
     d.cursors = [Cursor{anchor: ls + s, head: ls + e, desired_vcol: -1}]
 }

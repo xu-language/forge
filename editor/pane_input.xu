@@ -2,6 +2,7 @@
 
 fcore #forge/core
 plat #forge/platform
+ftext #forge/text
 fsyn #forge/syntax
 frend #forge/render
 
@@ -11,6 +12,29 @@ fn (p &EditorPane) hit_test_doc_pos(mx int, my int, cfg &fcore.ForgeConfig, font
     if ch <= 0 { ch = 12 }
     $cw := fcore.max_i(6, fonts.cell_w)
     if cw <= 0 { cw = 6 }
+    if cfg.word_wrap {
+        tab_sz := fcore.clamp_i(cfg.tab_size, 1, 16)
+        wrap_cols := frend.wrap_col_limit_for_sb(&p.viewport, cfg, true, lc, cw)
+        target_v := fcore.max_i(0, (my - (p.viewport.y + frend.vp_pad_y(&p.viewport))) / ch)
+        origin_x := frend.code_origin_x(&p.viewport, cfg, lc, cw)
+        vcol := fcore.max_i(0, (mx - origin_x + cw / 2) / cw)
+        $acc := 0
+        $li := fcore.clamp_i(p.scroll_y, 0, fcore.max_i(0, lc - 1))
+        while li < lc {
+            ln := p.doc.line_text(li)
+            segs := frend.compute_line_wrap_segs(&ln, tab_sz, wrap_cols)
+            if target_v < acc + segs.len || li == lc - 1 {
+                si := fcore.clamp_i(target_v - acc, 0, segs.len - 1)
+                seg := segs[si]
+                seg_txt := ln[seg.byte_start : seg.byte_end]
+                *out_r = li
+                *out_c = seg.byte_start + fcore.visual_col_to_byte(&seg_txt, vcol, tab_sz)
+                <<
+            }
+            acc += segs.len
+            li += 1
+        }
+    }
     row := fcore.clamp_i(p.scroll_y + (my - (p.viewport.y + frend.vp_pad_y(&p.viewport))) / ch, 0, lc - 1)
     origin_x := frend.code_origin_x(&p.viewport, cfg, lc, cw) - p.scroll_x
     vcol := fcore.max_i(0, (mx - origin_x + cw / 2) / cw)
@@ -20,25 +44,85 @@ fn (p &EditorPane) hit_test_doc_pos(mx int, my int, cfg &fcore.ForgeConfig, font
     *out_c = col
 }
 
-pub fn (p $&EditorPane) handle_pointer_down(mx int, my int, mods int, now_tick int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
+fn (p $&EditorPane) scrub_minimap_to(my int, lc int, ch int) {
+    max_vis := frend.visible_line_capacity(&p.viewport, ch)
+    rel_y := fcore.clamp_i(my - p.viewport.y, 0, p.viewport.h)
+    $vh := fcore.max_i(1, p.viewport.h)
+    if vh <= 0 { vh = 1 }
+    target_l := (rel_y * lc) / vh
+    p.scroll_y = fcore.clamp_i(target_l - max_vis / 2, 0, fcore.max_i(0, lc - 1))
+}
+
+fn (p $&EditorPane) scrub_scrollbar_to(my int, lc int, ch int, th_px int) {
+    track_h := fcore.max_i(16, p.viewport.h - 8)
+    max_vis := frend.visible_line_capacity(&p.viewport, ch)
+    max_sc := fcore.max_i(0, lc - max_vis)
+    $span := fcore.max_i(1, track_h - th_px)
+    if span <= 0 { span = 1 }
+    rel := fcore.clamp_i(my - p.sb_drag_off_y - (p.viewport.y + 4), 0, span)
+    p.scroll_y = fcore.clamp_i((rel * max_sc + span / 2) / span, 0, max_sc)
+}
+
+pub fn (p $&EditorPane) handle_pointer_down(mx int, my int, mods int, now_tick int, cfg &fcore.ForgeConfig, th &fcore.EditorTheme, fonts &frend.FontContext) bool {
     if mx < p.viewport.x || mx >= p.viewport.x + p.viewport.w || my < p.viewport.y || my >= p.viewport.y + p.viewport.h {
         << false
     }
     lc := p.doc.line_count()
+    ch := fcore.max_i(12, fonts.cell_h)
+    cw := fcore.max_i(6, fonts.cell_w)
     mm_w := frend.minimap_width(cfg, p.viewport.w)
     if mm_w > 0 && mx >= p.viewport.x + p.viewport.w - mm_w {
-        ch := fcore.max_i(12, fonts.cell_h)
-        max_vis := frend.visible_line_capacity(&p.viewport, ch)
-        rel_y := fcore.clamp_i(my - p.viewport.y, 0, p.viewport.h)
-        $vh := fcore.max_i(1, p.viewport.h)
-        if vh <= 0 { vh = 1 }
-        target_l := (rel_y * lc) / vh
-        p.scroll_y = fcore.clamp_i(target_l - max_vis / 2, 0, fcore.max_i(0, lc - 1))
+        p.scrub_minimap_to(my, lc, ch)
+        p.drag_mode = 3
         << true
+    }
+    $sb_x := 0
+    $ty := 0
+    $th_px := 0
+    if frend.scrollbar_thumb_metrics(&p.viewport, cfg, th, lc, ch, p.scroll_y, $&sb_x, $&ty, $&th_px) {
+        if mx >= sb_x - 2 && mx < sb_x + frend.SCROLLBAR_W + 2 {
+            if my >= ty && my <= ty + th_px {
+                p.sb_drag_off_y = my - ty
+            } else {
+                p.sb_drag_off_y = th_px / 2
+                p.scrub_scrollbar_to(my, lc, ch, th_px)
+            }
+            p.drag_mode = 2
+            << true
+        }
     }
     $r := 0
     $c := 0
     p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
+    gw := frend.gutter_width(cfg, lc, cw)
+    if mx < p.viewport.x + gw {
+        p.doc.select_line_at(r)
+        p.gutter_anchor_row = r
+        p.drag_mode = 4
+        << true
+    }
+    if (mods & fcore.MOD_ALT) != 0 {
+        off := p.doc.table.line_col_to_offset(r, c)
+        $dup_i := -1
+        for ci in 0:p.doc.cursors.len {
+            cr := p.doc.cursors[ci]
+            if cr.anchor == off && cr.head == off {
+                dup_i = ci
+                <-
+            }
+        }
+        if dup_i >= 0 && p.doc.cursors.len > 1 {
+            $next := []ftext.Cursor{}
+            for ci in 0:p.doc.cursors.len {
+                if ci != dup_i { next.push(p.doc.cursors[ci]) }
+            }
+            p.doc.cursors = next
+        } else if dup_i < 0 {
+            p.doc.cursors.push(ftext.Cursor{anchor: off, head: off, desired_vcol: -1})
+        }
+        p.drag_mode = 0
+        << true
+    }
     same_spot := r == p.last_click_row && (c - p.last_click_col >= -2 && c - p.last_click_col <= 2) && (now_tick - p.last_click_tick <= 35)
     if same_spot { p.click_streak += 1 } else { p.click_streak = 1 }
     p.last_click_row = r
@@ -54,40 +138,101 @@ pub fn (p $&EditorPane) handle_pointer_down(mx int, my int, mods int, now_tick i
     } else {
         ext := (mods & fcore.MOD_SHIFT) != 0
         p.doc.set_cursor_line_col(r, c, ext)
-        p.dragging_sel = true
+        p.drag_mode = 1
     }
     << true
 }
 
-pub fn (p $&EditorPane) handle_pointer_move(mx int, my int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
-    if !p.dragging_sel { << false }
-    $r := 0
-    $c := 0
-    p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
-    p.doc.set_cursor_line_col(r, c, true)
+fn (p $&EditorPane) finish_nav(cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
     p.ensure_scroll_visible(cfg, fonts)
     << true
 }
 
+fn (p $&EditorPane) finish_edit(cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
+    p.refresh_analysis()
+    p.ensure_scroll_visible(cfg, fonts)
+    << true
+}
+
+pub fn (p $&EditorPane) handle_pointer_move(mx int, my int, cfg &fcore.ForgeConfig, th &fcore.EditorTheme, fonts &frend.FontContext) bool {
+    lc := p.doc.line_count()
+    ch := fcore.max_i(12, fonts.cell_h)
+    $sb_x := 0
+    $ty := 0
+    $th_px := 0
+    has_sb := frend.scrollbar_thumb_metrics(&p.viewport, cfg, th, lc, ch, p.scroll_y, $&sb_x, $&ty, $&th_px)
+    if p.drag_mode == 0 {
+        new_hov := has_sb && mx >= sb_x - 2 && mx < sb_x + frend.SCROLLBAR_W + 2 && my >= p.viewport.y && my < p.viewport.y + p.viewport.h
+        if new_hov != p.sb_hovered {
+            p.sb_hovered = new_hov
+            << true
+        }
+        << false
+    }
+    if p.drag_mode == 2 {
+        if has_sb { p.scrub_scrollbar_to(my, lc, ch, th_px) }
+        << true
+    }
+    if p.drag_mode == 3 {
+        p.scrub_minimap_to(my, lc, ch)
+        << true
+    }
+    if p.drag_mode == 4 {
+        $r := 0
+        $c := 0
+        p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
+        r0 := fcore.min_i(p.gutter_anchor_row, r)
+        r1 := fcore.max_i(p.gutter_anchor_row, r)
+        $s0 := 0
+        $e0 := 0
+        $s1 := 0
+        $e1 := 0
+        p.doc.table.line_bounds(r0, $&s0, $&e0)
+        p.doc.table.line_bounds(r1, $&s1, $&e1)
+        if r1 + 1 < lc { e1 = fcore.min_i(p.doc.table.total_len, e1 + 1) }
+        if r >= p.gutter_anchor_row {
+            p.doc.cursors = [ftext.Cursor{anchor: s0, head: e1, desired_vcol: -1}]
+        } else {
+            p.doc.cursors = [ftext.Cursor{anchor: e1, head: s0, desired_vcol: -1}]
+        }
+        << p.finish_nav(cfg, fonts)
+    }
+    pad_y := frend.vp_pad_y(&p.viewport)
+    if my < p.viewport.y + pad_y { p.scroll_y = fcore.max_i(0, p.scroll_y - 1) }
+    else if my > p.viewport.y + p.viewport.h - pad_y { p.scroll_y = fcore.clamp_i(p.scroll_y + 1, 0, fcore.max_i(0, lc - 1)) }
+    $r := 0
+    $c := 0
+    p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
+    p.doc.set_cursor_line_col(r, c, true)
+    << p.finish_nav(cfg, fonts)
+}
+
 pub fn (p $&EditorPane) handle_pointer_up() {
-    p.dragging_sel = false
+    p.drag_mode = 0
 }
 
 pub fn (p $&EditorPane) handle_wheel(delta_y int) bool {
     if delta_y == 0 { << false }
     max_sc := fcore.max_i(0, p.doc.line_count() - 1)
-    next := fcore.clamp_i(p.scroll_y - delta_y * 3, 0, max_sc)
+    next := fcore.clamp_i(p.scroll_y - delta_y, 0, max_sc)
     if next == p.scroll_y { << false }
     p.scroll_y = next
+    << true
+}
+
+pub fn (p $&EditorPane) handle_hwheel(delta_x int, fonts &frend.FontContext) bool {
+    if delta_x == 0 { << false }
+    cw := fcore.max_i(6, fonts.cell_w)
+    next := fcore.max_i(0, p.scroll_x - delta_x * cw)
+    if next == p.scroll_x { << false }
+    p.scroll_x = next
     << true
 }
 
 pub fn (p $&EditorPane) handle_text_input(text &string, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
     if text.len == 0 { << false }
     p.doc.insert_text(text, cfg.auto_close_pairs, cfg.tab_size, cfg.insert_spaces)
-    p.refresh_analysis()
-    p.ensure_scroll_visible(cfg, fonts)
-    << true
+    << p.finish_edit(cfg, fonts)
 }
 
 pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
@@ -108,7 +253,7 @@ pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConf
         }
         if code == 99 || code == 67 { // Cmd+C
             if p.doc.has_selection() {
-                sel := p.doc.selected_text()
+                sel := p.doc.selected_text_all()
                 _ := plat.host_clipboard_set(&sel)
             } else {
                 ln := p.doc.line_text(p.doc.primary_row()) + "\n"
@@ -126,44 +271,42 @@ pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConf
                 _ := plat.host_clipboard_set(&ln)
                 p.doc.delete_line()
             }
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
         }
         if code == 118 || code == 86 { // Cmd+V
             clip := plat.host_clipboard_get()
             if clip.len > 0 {
                 p.doc.insert_text(&clip, false, cfg.tab_size, cfg.insert_spaces)
-                p.refresh_analysis()
-                p.ensure_scroll_visible(cfg, fonts)
+                << p.finish_edit(cfg, fonts)
             }
             << true
         }
-        if (code == 122 || code == 90) && has_shift { // Cmd+Shift+Z Redo
+        if ((code == 122 || code == 90) && has_shift) || code == 121 || code == 89 { // Cmd+Shift+Z / Cmd+Y Redo
             _ := p.doc.redo()
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
         }
         if code == 122 || code == 90 { // Cmd+Z Undo
             _ := p.doc.undo()
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
+        }
+        if code == 108 || code == 76 { // Cmd+L Select / extend line
+            p.doc.select_or_extend_line()
+            << p.finish_nav(cfg, fonts)
+        }
+        if code == 10 || code == 13 { // Cmd+Enter / Cmd+Shift+Enter
+            if has_shift { p.doc.insert_line_above(cfg.auto_indent, cfg.tab_size, cfg.insert_spaces) }
+            else { p.doc.insert_line_below(cfg.auto_indent, cfg.tab_size, cfg.insert_spaces) }
+            << p.finish_edit(cfg, fonts)
         }
         if code == 100 || code == 68 { // Cmd+D Multi-cursor next occurrence
             if has_shift { p.doc.duplicate_line() }
             else { _ := p.doc.add_next_occurrence() }
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
         }
         if code == 47 { // Cmd+/ Toggle line comment
             pfx := fsyn.language_comment_prefix(p.doc.lang_id)
             p.doc.toggle_line_comment(pfx)
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
         }
         if code == 93 { // Cmd+] Indent
             p.doc.indent_lines(cfg.tab_size, cfg.insert_spaces)
@@ -178,36 +321,28 @@ pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConf
         if code == 107 || code == 75 { // Cmd+K Delete line
             if has_shift {
                 p.doc.delete_line()
-                p.refresh_analysis()
-                p.ensure_scroll_visible(cfg, fonts)
-                << true
+                << p.finish_edit(cfg, fonts)
             }
         }
         if code == fcore.KEY_LEFT {
             p.doc.move_home(has_shift)
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_nav(cfg, fonts)
         }
         if code == fcore.KEY_RIGHT {
             p.doc.move_end(has_shift)
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_nav(cfg, fonts)
         }
         if code == fcore.KEY_UP {
             p.doc.move_doc_start(has_shift)
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_nav(cfg, fonts)
         }
         if code == fcore.KEY_DOWN {
             p.doc.move_doc_end(has_shift)
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_nav(cfg, fonts)
         }
-        if code == 8 {
-            p.doc.delete_word_back()
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+        if code == 8 || code == 127 {
+            p.doc.delete_to_line_start()
+            << p.finish_edit(cfg, fonts)
         }
         << false
     }
@@ -215,92 +350,74 @@ pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConf
     if has_alt {
         if code == fcore.KEY_UP {
             p.doc.move_line_up()
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
         }
         if code == fcore.KEY_DOWN {
             p.doc.move_line_down()
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
         }
         if code == fcore.KEY_LEFT {
             p.doc.move_word_left(has_shift)
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_nav(cfg, fonts)
         }
         if code == fcore.KEY_RIGHT {
             p.doc.move_word_right(has_shift)
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_nav(cfg, fonts)
         }
-        if code == 8 {
+        if code == 8 || code == 127 {
             p.doc.delete_word_back()
-            p.refresh_analysis()
-            p.ensure_scroll_visible(cfg, fonts)
-            << true
+            << p.finish_edit(cfg, fonts)
+        }
+        if code == fcore.KEY_DEL {
+            p.doc.delete_word_forward()
+            << p.finish_edit(cfg, fonts)
         }
         << false
     }
 
     if code == fcore.KEY_UP {
         p.doc.move_vertical(-1, has_shift, cfg.tab_size)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_DOWN {
         p.doc.move_vertical(1, has_shift, cfg.tab_size)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_LEFT {
         p.doc.move_left(has_shift)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_RIGHT {
         p.doc.move_right(has_shift)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_HOME {
         p.doc.move_home(has_shift)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_END {
         p.doc.move_end(has_shift)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_PGUP {
         p.doc.move_vertical(-page_rows, has_shift, cfg.tab_size)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == fcore.KEY_PGDN {
         p.doc.move_vertical(page_rows, has_shift, cfg.tab_size)
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_nav(cfg, fonts)
     }
     if code == 10 || code == 13 {
         p.doc.insert_newline(cfg.auto_indent, cfg.tab_size, cfg.insert_spaces)
-        p.refresh_analysis()
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_edit(cfg, fonts)
     }
     if code == 8 || code == 127 {
         p.doc.backspace(cfg.auto_close_pairs)
-        p.refresh_analysis()
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_edit(cfg, fonts)
     }
     if code == fcore.KEY_DEL {
         p.doc.delete_forward()
-        p.refresh_analysis()
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_edit(cfg, fonts)
     }
     if code == 9 {
         if has_shift {
@@ -311,16 +428,12 @@ pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConf
             tab_s := "\t"
             p.doc.insert_text(&tab_s, false, cfg.tab_size, cfg.insert_spaces)
         }
-        p.refresh_analysis()
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_edit(cfg, fonts)
     }
     if code >= 32 && code < 127 {
         ins := fcore.ascii_char(code)
         p.doc.insert_text(&ins, cfg.auto_close_pairs, cfg.tab_size, cfg.insert_spaces)
-        p.refresh_analysis()
-        p.ensure_scroll_visible(cfg, fonts)
-        << true
+        << p.finish_edit(cfg, fonts)
     }
     << false
 }

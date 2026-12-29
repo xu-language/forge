@@ -6,10 +6,10 @@ frend #forge/render
 pub const STUDIO_W = 424
 pub const STUDIO_H = 692
 pub const STUDIO_PAD_X = 14
-pub const STUDIO_HDR_H = 39
-pub const STUDIO_SUBTAB_Y = 48
+pub const STUDIO_HDR_H = 34
+pub const STUDIO_SUBTAB_Y = 44
 pub const STUDIO_SUBTAB_H = 26
-pub const STUDIO_BODY_Y = 86
+pub const STUDIO_BODY_Y = 84
 pub const STUDIO_FOOTER_OFF = 44
 pub const STUDIO_FOOTER_H = 30
 pub const SLIDER_LBL_W = 58
@@ -18,55 +18,81 @@ pub const SLIDER_TAIL_W = 106
 pub const PRESET_GRID_Y = 30
 pub const PRESET_CARD_H = 58
 pub const PRESET_CARD_GAP = 8
-pub const PRESET_HARM_Y = 310
-pub const PRESET_NAME_Y = 384
-pub const PRESET_LIFE_Y = 422
+pub const PRESET_HARM_Y = 314
+pub const PRESET_NAME_Y = 396
+pub const PRESET_LIFE_Y = 434
 
-pub const PAL_GRID_Y = 34
-pub const PAL_CARD_H = 44
+pub const PAL_GRID_Y = 36
+pub const PAL_CARD_H = 46
 pub const PAL_CARD_GAP = 6
-pub const PAL_CTRL_Y = 248
-pub const PAL_SLIDER_Y0 = 288
+pub const PAL_CTRL_Y = 266
+pub const PAL_SLIDER_Y0 = 306
 pub const PAL_SLIDER_STEP = 34
-pub const PAL_SWATCH_Y = 402
-pub const PAL_HARM_Y = 432
+pub const PAL_SWATCH_Y = 420
+pub const PAL_HARM_Y = 448
 
 pub const SURF_BG_Y = 22
-pub const SURF_STR_Y = 56
-pub const SURF_IMG_Y = 100
-pub const SURF_RAD_Y = 146
-pub const SURF_TABS_Y = 180
-pub const SURF_DENS_Y = 212
-pub const SURF_ACTLN_Y = 244
-pub const SURF_BDR_Y = 276
-pub const SURF_GUT_Y = 308
-pub const SURF_SCR_Y = 340
-pub const SURF_SIDE_Y = 388
-pub const SURF_DOCK_Y = 420
+pub const SURF_STR_Y = 58
+pub const SURF_IMG_Y = 108
+pub const SURF_RAD_Y = 160
+pub const SURF_TABS_Y = 194
+pub const SURF_DENS_Y = 228
+pub const SURF_ACTLN_Y = 262
+pub const SURF_BDR_Y = 296
+pub const SURF_GUT_Y = 330
+pub const SURF_SCR_Y = 364
+pub const SURF_SIDE_Y = 418
+pub const SURF_DOCK_Y = 452
 
-pub const PREFS_BODY_Y = 52
-pub const PREFS_PROF_Y = 22
-pub const PREFS_CHROME_Y = 90
+pub const PREFS_BODY_Y = 48
+pub const PREFS_PROF_Y = 24
+pub const PREFS_CHROME_Y = 92
 pub const PREFS_TABBAR_Y = 124
-pub const PREFS_SIDE_Y = 158
-pub const PREFS_FONT_Y = 226
-pub const PREFS_TAB_Y = 288
-pub const PREFS_CUR_Y = 322
-pub const PREFS_VIEW1_Y = 394
-pub const PREFS_VIEW2_Y = 428
-pub const PREFS_LOC_Y = 500
+pub const PREFS_SIDE_Y = 156
+pub const PREFS_FONT_Y = 224
+pub const PREFS_TAB_Y = 292
+pub const PREFS_CUR_Y = 324
+pub const PREFS_VIEW1_Y = 392
+pub const PREFS_VIEW2_Y = 424
+pub const PREFS_VIEW3_Y = 456
+pub const PREFS_LOC_Y = 526
+
+pub const TOOLBAR_BTN_COUNT = 7
+pub const TOOLBAR_RIGHT_W = 264
 
 pub const SIDEBAR_HDR_H = 33
-pub const SIDEBAR_LIST_Y = 38
+pub const SIDEBAR_LIST_Y = 40
 pub const SIDEBAR_ROW_H = 26
-pub const OUT_HDR_H = 30
-pub const OUT_ROW_Y = 38
+pub const OUT_HDR_H = 32
+pub const OUT_ROW_Y = 40
 pub const OUT_ROW_H = 20
-pub const MODAL_ROW_Y = 78
-pub const MODAL_ROW_H = 28
-pub const FIND_BAR_W = 392
-pub const FIND_BAR_H = 40
-pub const FIND_REPL_H = 74
+pub const MODAL_ROW_Y = 86
+pub const MODAL_ROW_H = 30
+pub const FIND_BAR_W = 432
+pub const FIND_BAR_H = 42
+pub const FIND_REPL_H = 78
+
+pub struct StatusbarSeg {
+    pub x int
+    pub w int
+}
+
+pub struct StatusbarLayout {
+    pub diag StatusbarSeg
+    pub pos StatusbarSeg
+    pub lang StatusbarSeg
+    pub enc StatusbarSeg
+    pub eol StatusbarSeg
+    pub indent StatusbarSeg
+}
+
+pub fn seg_group_hit(mx int, x int, w int, count int) int {
+    if count <= 0 || w <= 0 || mx < x || mx >= x + w { << -1 }
+    $iw := w
+    if iw <= 0 { iw = 1 }
+    idx := ((mx - x) * count) / iw
+    << fcore.clamp_i(idx, 0, count - 1)
+}
 
 pub fn studio_grid_hit(
     mx int,
@@ -102,7 +128,7 @@ pub fn studio_row_seg_hit(mx int, x0 int, stride int, count int) int {
 
 pub fn tab_item_width(fonts $&frend.FontContext, title &string, compact bool) int {
     if compact {
-        << fcore.clamp_i(fonts.ui_text_width(11.0, title) + 40, 82, 168)
+        << fcore.clamp_i(fonts.ui_text_width_styled(11.0, true, title) + 48, 86, 176)
     }
-    << fcore.clamp_i(fonts.ui_text_width(11.5, title) + 46, 98, 196)
+    << fcore.clamp_i(fonts.ui_text_width_styled(11.5, true, title) + 56, 96, 212)
 }

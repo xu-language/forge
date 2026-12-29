@@ -1,0 +1,332 @@
+@main
+
+fcore #forge/core
+plat #forge/platform
+ftext #forge/text
+fsyn #forge/syntax
+fsrch #forge/search
+ftools #forge/tools
+frend #forge/render
+fedit #forge/editor
+fapp #forge/app
+#strings
+#time
+
+struct PerfSuite {
+    passed int
+    failed int
+}
+
+fn (s $&PerfSuite) check(cond bool, msg string) {
+    if cond {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        println("  [PERF-FAIL] " + msg)
+    }
+}
+
+fn elapsed_ms(t0 int) int {
+    << time.since(t0) / 1000000
+}
+
+fn elapsed_us(t0 int) int {
+    << time.since(t0) / 1000
+}
+
+fn mb_per_sec_str(bytes int, ns int) string {
+    if bytes <= 0 || ns <= 0 { << "0.0 MB/s" }
+    // (bytes / 1e6) / (ns / 1e9) = bytes * 1000 / ns -> compute tenths
+    $denom := ns
+    if denom <= 0 { denom = 1 }
+    tenths := (bytes * 10000) / denom
+    << str(tenths / 10) + "." + str(tenths % 10) + " MB/s"
+}
+
+fn build_xu_block_100() string {
+    $b := ""
+    for i in 0:100 {
+        if i == 50 {
+            b = b + "fn worker_alpha_hit(x int) int { << x + 42 } // TARGET_CS MixedTarget\n"
+        } else {
+            b = b + "fn helper_item_" + str(i) + "(v int) int { << v * 2 + " + str(i) + " }\n"
+        }
+    }
+    << b
+}
+
+fn build_log_block_100() string {
+    $b := ""
+    for i in 0:100 {
+        b = b + "2026-12-29T00:15:52Z INFO service=forge seq=" + str(i) + " msg=ok\n"
+    }
+    << b
+}
+
+fn build_xu_50k() string {
+    blk := build_xu_block_100()
+    << strings.repeat(&blk, 500)
+}
+
+fn build_log_100k() string {
+    blk := build_log_block_100()
+    << strings.repeat(&blk, 1000)
+}
+
+fn bench_large_disk_open(s $&PerfSuite, xu_src &string, log_src &string) {
+    xu_path := "/tmp/forge_perf_50k.xu"
+    log_path := "/tmp/forge_perf_100k.log"
+    w_ok1 := plat.atomic_write_file(xu_path + "", *xu_src + "")
+    w_ok2 := plat.atomic_write_file(log_path + "", *log_src + "")
+    s.check(w_ok1 && w_ok2, "write temp large benchmark files")
+
+    t0 := time.now()
+    p_xu := fedit.editor_pane_open_file(xu_path + "")
+    ns_xu := time.since(t0)
+    ms_xu := ns_xu / 1000000
+    println("[PERF] cold_open_50k_xu: " + str(ms_xu) + " ms (" + mb_per_sec_str(xu_src.len, ns_xu) + ", lines=" + str(p_xu.doc.line_count()) + ", bytes=" + str(p_xu.doc.table.total_len) + ")")
+    s.check(p_xu.doc.line_count() == 50001 && p_xu.diag_ok && ms_xu < 500, "50k .xu cold open < 500 ms and accurate")
+
+    t1 := time.now()
+    p_log := fedit.editor_pane_open_file(log_path + "")
+    ns_log := time.since(t1)
+    ms_log := ns_log / 1000000
+    println("[PERF] cold_open_100k_log: " + str(ms_log) + " ms (" + mb_per_sec_str(log_src.len, ns_log) + ", lines=" + str(p_log.doc.line_count()) + ", bytes=" + str(p_log.doc.table.total_len) + ")")
+    s.check(p_log.doc.line_count() == 100001 && p_log.lex_states.len == 0 && ms_log < 500, "100k .log cold open < 500 ms (zero multiline cache)")
+
+    _ := plat.fs_remove(&xu_path)
+    _ := plat.fs_remove(&log_path)
+}
+
+fn bench_crlf_roundtrip(s $&PerfSuite, xu_src &string) {
+    crlf_src := fcore.encode_lf_to_crlf(xu_src)
+    t0 := time.now()
+    doc := ftext.doc_from_string("crlf_50k.xu", &crlf_src, fsyn.LANG_XU)
+    saved := doc.serialize_for_save(false, true)
+    ns := time.since(t0)
+    ms := ns / 1000000
+    println("[PERF] crlf_norm_and_save_50k: " + str(ms) + " ms (" + mb_per_sec_str(crlf_src.len * 2, ns) + ", crlf_bytes=" + str(saved.len) + ")")
+    s.check(doc.crlf && doc.line_count() == 50001 && saved.len == crlf_src.len && ms < 300, "50k CRLF norm + save < 300 ms and lossless")
+}
+
+fn bench_100k_indexing(s $&PerfSuite, log_src &string) {
+    pt := ftext.piece_table_from_text(log_src)
+    lc := pt.line_count()
+    $exact_ok := true
+
+    // Exact checkpoint boundary probes
+    probes := [0, 62, 63, 64, 65, 127, 128, 129, 63999, 64000, 64001, 99999, 100000]
+    for pi in 0:probes.len {
+        row := probes[pi]
+        off := pt.line_col_to_offset(row, 0)
+        $rr := -1
+        $rc := -1
+        pt.offset_to_line_col(off, $&rr, $&rc)
+        if rr != row || rc != 0 { exact_ok = false }
+    }
+
+    t0 := time.now()
+    $checksum := 0
+    $lc_d := lc
+    if lc_d <= 0 { lc_d = 1 }
+    for i in 0:2000 {
+        row := (i * 4999 + 17) % lc_d
+        $ls := 0
+        $le := 0
+        pt.line_bounds(row, $&ls, $&le)
+        ln := pt.line_text(row)
+        $rr := -1
+        $rc := -1
+        mid_off := pt.line_col_to_offset(row, fcore.min_i(5, le - ls))
+        pt.offset_to_line_col(mid_off, $&rr, $&rc)
+        if rr != row { exact_ok = false }
+        checksum = (checksum + ln.len + (le - ls)) & 0x7FFFFFFF
+    }
+    ms := elapsed_ms(t0)
+    us := elapsed_us(t0)
+    println("[PERF] index_100k_2000_lookups: " + str(ms) + " ms (" + str(us / 2000) + " us/lookup, chk=" + str(pt.orig_lf_chk.len) + ", sum=" + str(checksum) + ")")
+    s.check(exact_ok && pt.orig_lf_chk.len > 1500 && ms < 150, "100k 2000 random/checkpoint lookups < 150 ms and exact")
+}
+
+fn bench_50k_edits(s $&PerfSuite, xu_src &string) {
+    $doc := ftext.doc_from_string("edit_50k.xu", xu_src, fsyn.LANG_XU)
+    t0 := time.now()
+    // 200 sequential tail typing inserts (coalescing)
+    tail_pos := doc.table.total_len
+    doc.set_cursor_pos(tail_pos, false)
+    ch := "a"
+    for _ in 0:200 {
+        doc.insert_text(&ch, false, 4, true)
+    }
+    // 100 mid-file inserts/deletes spanning orig_buf splits
+    $edit_ok := true
+    for i in 0:100 {
+        row := 25000 + i * 7
+        off := doc.table.line_col_to_offset(row, 3)
+        doc.set_cursor_pos(off, false)
+        ins := "/*m*/\n"
+        doc.insert_text(&ins, false, 4, true)
+        $rr := -1
+        $rc := -1
+        doc.table.offset_to_line_col(off + ins.len, $&rr, $&rc)
+        if rr != row + 1 || rc != 0 { edit_ok = false }
+        if (i % 2) == 1 {
+            doc.backspace(false)
+        }
+    }
+    // Verify undo/redo responsiveness
+    $undone := 0
+    for _ in 0:20 {
+        if doc.undo() { undone += 1 }
+    }
+    $redone := 0
+    for _ in 0:20 {
+        if doc.redo() { redone += 1 }
+    }
+    ms := elapsed_ms(t0)
+    println("[PERF] edit_50k_300_ops_undo_redo: " + str(ms) + " ms (pieces=" + str(doc.table.pieces.len) + ", lines=" + str(doc.line_count()) + ")")
+    s.check(edit_ok && undone == 20 && redone == 20 && ms < 250, "50k 300 edits + undo/redo < 250 ms and exact")
+}
+
+fn bench_50k_search_replace(s $&PerfSuite, xu_src &string) {
+    $doc := ftext.doc_from_string("srch_50k.xu", xu_src, fsyn.LANG_XU)
+    opts_cs := fsrch.SearchOptions{case_sensitive: true, whole_word: false}
+    opts_ci := fsrch.SearchOptions{case_sensitive: false, whole_word: true}
+
+    t0 := time.now()
+    m_cs := fsrch.find_all_matches(&doc, &"TARGET_CS", &opts_cs)
+    ms_cs := elapsed_ms(t0)
+
+    t1 := time.now()
+    m_ci := fsrch.find_all_matches(&doc, &"mixedtarget", &opts_ci)
+    ms_ci := elapsed_ms(t1)
+
+    t2 := time.now()
+    m_zero := fsrch.find_all_matches(&doc, &"zzzzNotPresent999", &opts_ci)
+    ms_zero := elapsed_ms(t2)
+
+    t3 := time.now()
+    rep_cnt := fsrch.replace_all_text($&doc, &"TARGET_CS", &"REPLACED_CS", &opts_cs)
+    undo_ok := doc.undo()
+    ms_rep := elapsed_ms(t3)
+
+    println("[PERF] search_50k_cs: " + str(ms_cs) + " ms (hits=" + str(m_cs.len) + ")")
+    println("[PERF] search_50k_ci_word: " + str(ms_ci) + " ms (hits=" + str(m_ci.len) + ")")
+    println("[PERF] search_50k_zero_match: " + str(ms_zero) + " ms (hits=" + str(m_zero.len) + ")")
+    println("[PERF] replace_undo_50k: " + str(ms_rep) + " ms (replaced=" + str(rep_cnt) + ")")
+
+    s.check(m_cs.len == 500 && ms_cs < 250, "50k case-sensitive search == 500 hits and < 250 ms")
+    s.check(m_ci.len == 500 && ms_ci < 250, "50k case-insensitive whole-word == 500 hits and < 250 ms")
+    s.check(m_zero.len == 0 && ms_zero < 250, "50k zero-match search < 250 ms")
+    s.check(rep_cnt == 500 && undo_ok && ms_rep < 250, "50k replace_all + undo < 250 ms")
+}
+
+fn bench_multilang_lex(s $&PerfSuite) {
+    lines := [
+        "pub fn compute_hash(seed int, data &string) int { << seed + data.len }",
+        "#[derive(Debug)] fn map_item<'a>(x: &'a str) -> Option<usize> { Some(x.len()) }",
+        "@staticmethod def greet(self, name: str = \"forge\") -> str: return f\"hi {name}\"",
+        "export async function loadSkin<T>(id: string): Promise<T> { return await fetch(`/s/$" + "{id}`); }",
+        "{\"theme\": \"obsidian-dark\", \"corner_radius\": 6, \"active\": true, \"slots\": [1, 2, 3]}",
+        "```python"
+    ]
+    t0 := time.now()
+    $span_total := 0
+    $spans_ok := true
+    $st := fsyn.LEX_NORMAL
+    for i in 0:10000 {
+        $lid := fsyn.LANG_XU
+        $ln := lines[0]
+        m := i % 6
+        if m == 1 {
+            lid = fsyn.LANG_RUST
+            ln = lines[1]
+        } else if m == 2 {
+            lid = fsyn.LANG_PYTHON
+            ln = lines[2]
+        } else if m == 3 {
+            lid = fsyn.LANG_TS
+            ln = lines[3]
+        } else if m == 4 {
+            lid = fsyn.LANG_JSON
+            ln = lines[4]
+        } else if m == 5 {
+            lid = fsyn.LANG_MARKDOWN
+            ln = lines[5]
+        }
+        $local_st := fsyn.LEX_NORMAL
+        if m == 5 {
+            local_st = st
+            sp := fsyn.lex_line_state(lid, &ln, $&local_st)
+            st = local_st
+            span_total += sp.len
+        } else {
+            sp := fsyn.lex_line_state(lid, &ln, $&local_st)
+            if sp.len == 0 { spans_ok = false }
+            span_total += sp.len
+        }
+    }
+    ms := elapsed_ms(t0)
+    $denom := ms
+    if denom <= 0 { denom = 1 }
+    println("[PERF] lex_10k_multilang: " + str(ms) + " ms (" + str((10000 * 1000) / denom) + " lines/s, spans=" + str(span_total) + ")")
+    s.check(spans_ok && span_total > 40000 && ms < 300, "10k multi-language lex < 300 ms")
+}
+
+fn bench_long_unicode_line(s $&PerfSuite) {
+    seg := "\t天工Forge=\"code_highlight_123\" + x /* 中文注释 */ "
+    long_ln := strings.repeat(&seg, 200)
+    t0 := time.now()
+    vcol := fcore.line_visual_col(&long_ln, long_ln.len, 4)
+    back_b := fcore.visual_col_to_byte(&long_ln, vcol / 2, 4)
+    $st := fsyn.LEX_NORMAL
+    spans := fsyn.lex_line_state(fsyn.LANG_XU, &long_ln, $&st)
+    ms := elapsed_ms(t0)
+    println("[PERF] long_line_unicode_lex: " + str(ms) + " ms (bytes=" + str(long_ln.len) + ", vcol=" + str(vcol) + ", spans=" + str(spans.len) + ")")
+    s.check(vcol > 1000 && back_b > 0 && back_b < long_ln.len && spans.len > 1000 && ms < 100, "10KB Unicode long-line layout + lex < 100 ms")
+}
+
+fn bench_deep_scroll_render(s $&PerfSuite, xu_src &string) {
+    cfg := fcore.config_default()
+    $fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, false)
+    $app := fapp.app_new(1280, 800, cfg, ".")
+    doc := ftext.doc_from_string("big_view.xu", xu_src, fsyn.LANG_XU)
+    pane := fedit.editor_pane_new(doc)
+    app.panes = [pane]
+    app.active_pane = 0
+    app.panes[0].jump_to_line_col(49500, 1, &app.cfg, &fonts)
+    $raster := plat.sw_raster_new(1280, 800)
+
+    // Warmup frame
+    app.render($&raster, $&fonts)
+    h_ref := raster.pixel_sample_hash()
+
+    t0 := time.now()
+    $stable := true
+    for _ in 0:20 {
+        app.render($&raster, $&fonts)
+        if raster.pixel_sample_hash() != h_ref { stable = false }
+    }
+    ms_total := elapsed_ms(t0)
+    ms_avg := ms_total / 20
+    println("[PERF] render_50k_line49500_20frames: " + str(ms_total) + " ms total (" + str(ms_avg) + " ms/frame, hash=" + str(h_ref) + ")")
+    s.check(h_ref != 0 && stable && ms_avg < 100, "50k deep-scrolled render < 100 ms/frame and stable")
+}
+
+fn main() {
+    $s := PerfSuite{passed: 0, failed: 0}
+    xu_src := build_xu_50k()
+    log_src := build_log_100k()
+
+    bench_large_disk_open($&s, &xu_src, &log_src)
+    bench_crlf_roundtrip($&s, &xu_src)
+    bench_100k_indexing($&s, &log_src)
+    bench_50k_edits($&s, &xu_src)
+    bench_50k_search_replace($&s, &xu_src)
+    bench_multilang_lex($&s)
+    bench_long_unicode_line($&s)
+    bench_deep_scroll_render($&s, &xu_src)
+
+    println("[PERF-TEST] passed=" + str(s.passed) + " failed=" + str(s.failed))
+    if s.failed > 0 { <<< 1 }
+}

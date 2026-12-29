@@ -1,0 +1,276 @@
+@forge/app
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+fsyn #forge/syntax
+frend #forge/render
+#strings
+
+pub fn (a $&ForgeApp) update_sidebar_file_size(path &string, size int) {
+    norm := fcore.normalize_rel_path(path)
+    $found_sb := false
+    for i in 0:a.sidebar_nodes.len {
+        if !a.sidebar_nodes[i].is_dir && fcore.normalize_rel_path(&a.sidebar_nodes[i].path) == norm {
+            a.sidebar_nodes[i].size = size
+            found_sb = true
+        }
+    }
+    for i in 0:a.workspace_files.len {
+        if a.workspace_files[i] == norm && i < a.workspace_sizes.len {
+            a.workspace_sizes[i] = size
+        }
+    }
+    if !found_sb && a.root_dir.len > 0 {
+        rn := fcore.normalize_rel_path(&a.root_dir)
+        if !fcore.starts_with(&norm, "/") || fcore.starts_with(&norm, rn) {
+            a.refresh_sidebar()
+        }
+    }
+}
+
+pub fn (a $&ForgeApp) open_save_as_modal() {
+    pi := a.active_pane_index()
+    if pi < 0 { << }
+    p := a.panes[pi].doc.path + ""
+    $init_buf := ""
+    rn := fcore.normalize_rel_path(&a.root_dir)
+    if rn.len > 0 && fcore.starts_with(&p, rn + "/") {
+        init_buf = p[rn.len + 1 : p.len]
+    } else if a.panes[pi].doc.is_untitled {
+        init_buf = a.panes[pi].doc.title + ""
+    } else {
+        init_buf = fcore.normalize_rel_path(&p)
+    }
+    a.save_as_buf = init_buf
+    a.save_as_enc = a.panes[pi].doc.encoding
+    a.save_as_crlf = a.panes[pi].doc.crlf
+    a.save_as_open = true
+    a.palette_open = false
+    a.quick_open = false
+    a.goto_open = false
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) save_active_as(raw_path &string, target_enc int, target_crlf bool) bool {
+    pi := a.active_pane_index()
+    if pi < 0 { << false }
+    tr := strings.trim_space(raw_path)
+    if tr.len == 0 { << false }
+    is_win_abs := tr.len >= 3 && (tr[1] & 255) == 58
+    $full := tr + ""
+    if !fcore.starts_with(&tr, "/") && !is_win_abs {
+        full = plat.plat_join_path(&a.root_dir, &tr)
+    }
+    norm := fcore.normalize_rel_path(&full)
+    if plat.platform_is_xuos() && !fcore.starts_with(&norm, "/tmp/") && !fcore.starts_with(&norm, "/Volumes/NVMe/") && !fcore.starts_with(&norm, "/Volumes/SATA/") {
+        a.show_toast(fi18n.tr(a.locale, "forge.save_as_title"), fi18n.tr(a.locale, "forge.status_ro"))
+        << false
+    }
+    parent := fcore.path_dirname(&norm)
+    if parent.len > 0 && parent != "." && !plat.fs_exists(&parent) {
+        _ := plat.fs_mkdir(&parent)
+    }
+    a.panes[pi].doc.path = norm + ""
+    a.panes[pi].doc.title = fcore.path_basename(&norm)
+    a.panes[pi].doc.is_untitled = false
+    a.panes[pi].doc.read_only = false
+    a.panes[pi].doc.encoding = target_enc
+    a.panes[pi].doc.crlf = target_crlf
+    first_ln := a.panes[pi].doc.line_text(0)
+    new_lang := fsyn.detect_language_with_head(&norm, &first_ln)
+    a.panes[pi].set_language(new_lang)
+    $gbk_tbl := ""
+    if target_enc == fcore.ENC_GBK { gbk_tbl = plat.platform_read_asset_bytes("gbk_u16.bin") }
+    data := a.panes[pi].doc.serialize_encoded_for_save(a.cfg.trim_trailing_whitespace, a.cfg.final_newline, &gbk_tbl)
+    if !plat.atomic_write_file(norm + "", data) {
+        a.show_toast("Error", "Save failed: " + fcore.path_basename(&norm))
+        << false
+    }
+    a.panes[pi].doc.mark_saved()
+    a.panes[pi].refresh_analysis()
+    a.update_sidebar_file_size(&norm, data.len)
+    if fcore.is_skin_file(&norm) {
+        a.hot_reload_skin_file(&norm, &data)
+    } else {
+        body := fcore.path_basename(&norm) + " · " + fcore.encoding_name(target_enc) + " · " + fcore.format_file_size(data.len)
+        a.show_toast(fi18n.tr(a.locale, "forge.save_as_ok"), body)
+    }
+    a.save_as_open = false
+    a.on_save_as_completed()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) set_active_encoding(enc int) {
+    pi := a.active_pane_index()
+    if pi < 0 || enc < 0 || enc >= fcore.ENC_COUNT { << }
+    a.panes[pi].doc.encoding = enc
+    a.panes[pi].doc.mark_meta_dirty()
+    a.show_toast(fi18n.tr(a.locale, "forge.enc_converted"), fcore.encoding_name(enc))
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) reopen_active_with_encoding(enc int) {
+    pi := a.active_pane_index()
+    if pi < 0 || enc < 0 || enc >= fcore.ENC_COUNT { << }
+    if a.panes[pi].reopen_with_encoding(enc) {
+        a.show_toast(fi18n.tr(a.locale, "forge.enc_reopened"), fcore.encoding_name(enc))
+    } else {
+        a.show_toast("Error", fi18n.tr(a.locale, "forge.status_ro"))
+    }
+    a.needs_full_redraw = true
+}
+
+pub fn save_as_modal_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    pw := fcore.min_i(520, win_w - 40)
+    ph := 278
+    *out_w = pw
+    *out_h = ph
+    *out_x = (win_w - pw) / 2
+    *out_y = fcore.max_i(48, (win_h - ph) / 3)
+}
+
+pub fn render_save_as_modal(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    save_as_modal_bounds(app.width, app.height, $&px, $&py, $&pw, $&ph)
+    th := &app.theme
+    bdr := fcore.effective_border_rgb(th)
+    cr := fcore.clamp_i(th.corner_radius, 4, 12)
+    ir := fcore.clamp_i(th.corner_radius, 3, 7)
+    loc := app.locale
+
+    raster.fill_rect_alpha(0, 0, app.width, app.height, 0x000000, fcore.sel_i(th.is_dark, 72, 34))
+    raster.fill_soft_shadow(px, py, pw, ph, cr, 16, fcore.sel_i(th.is_dark, 124, 58))
+    raster.fill_rounded_rect(px, py, pw, ph, cr, th.elevated_bg)
+    raster.draw_rounded_border(px, py, pw, ph, cr, bdr)
+
+    raster.fill_rounded_top_rect(px + 1, py + 1, pw - 2, 35, fcore.max_i(2, cr - 1), th.surface_bg)
+    raster.fill_rect(px + 1, py + 36, pw - 2, 1, bdr)
+    ttl := fi18n.tr(loc, "forge.save_as_title")
+    _ := fonts.draw_ui_text_cy(raster, px + 16, py + 1, 35, 12.0, th.fg_rgb, 255, true, &ttl, px + 10, py + 1, px + pw - 42, py + 36)
+    cl_hov := fcore.rect_contains(px + pw - 34, py + 6, 24, 24, app.hover_x, app.hover_y)
+    if cl_hov { raster.fill_rounded_rect(px + pw - 34, py + 6, 24, 24, 4, th.elevated_bg) }
+    raster.draw_vec_close(px + pw - 22, py + 18, 4, fcore.sel_i(cl_hov, th.fg_rgb, th.muted_rgb))
+
+    $dir_s := fcore.normalize_rel_path(&app.root_dir)
+    if dir_s.len == 0 || dir_s == "." {
+        dir_s = plat.platform_initial_cwd()
+    }
+    dir_disp := fcore.truncate_left_ellipsis(&dir_s, 54)
+    dl := fi18n.tr(loc, "forge.save_as_dir")
+    dx := fonts.draw_ui_text_cy(raster, px + 16, py + 46, 16, 10.5, th.muted_rgb, 225, false, &dl, px + 14, py + 44, px + pw - 16, py + 64)
+    _ := fonts.draw_mono_text_cy(raster, dx, py + 46, 16, 10.5, th.muted_rgb, 240, false, &dir_disp, dx, py + 44, px + pw - 16, py + 64)
+    draw_input_box(raster, fonts, th, px + 16, py + 68, pw - 32, 30, ir, &app.save_as_buf, fi18n.tr(loc, "forge.save_as_ph"), true, true)
+
+    el := fi18n.tr(loc, "forge.enc_lbl")
+    _ := fonts.draw_ui_text_cy(raster, px + 16, py + 110, 16, 10.5, th.muted_rgb, 245, true, &el, px + 14, py + 108, px + pw - 16, py + 128)
+    enc_r1 := ["UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE"]
+    enc_r2 := ["GBK", "Win-1252", "Latin-1"]
+    r1_act := fcore.sel_i(app.save_as_enc <= 3, app.save_as_enc, -1)
+    r2_act := fcore.sel_i(app.save_as_enc >= 4, app.save_as_enc - 4, -1)
+    draw_seg_group(raster, fonts, th, px + 16, py + 132, pw - 32, 26, ir, &enc_r1, r1_act, app.hover_x, app.hover_y)
+    draw_seg_group(raster, fonts, th, px + 16, py + 162, pw - 32, 26, ir, &enc_r2, r2_act, app.hover_x, app.hover_y)
+
+    eoll := fi18n.tr(loc, "forge.eol_lbl")
+    _ := fonts.draw_ui_text_cy(raster, px + 16, py + 202, 28, 10.5, th.muted_rgb, 240, true, &eoll, px + 14, py + 200, px + 68, py + 232)
+    eols := ["LF", "CRLF"]
+    draw_seg_group(raster, fonts, th, px + 72, py + 203, 148, 26, ir, &eols, fcore.sel_i(app.save_as_crlf, 1, 0), app.hover_x, app.hover_y)
+
+    draw_tonal_btn(raster, fonts, th, px + pw - 196, py + 202, 86, 28, ir, fi18n.tr(loc, "forge.btn_cancel"), true, app.hover_x, app.hover_y)
+    can_save := strings.trim_space(&app.save_as_buf).len > 0
+    draw_primary_btn(raster, fonts, th, px + pw - 102, py + 202, 86, 28, ir, fi18n.tr(loc, "forge.save_as_btn"), can_save, app.hover_x, app.hover_y)
+
+    raster.fill_rect(px + 1, py + 244, pw - 2, 1, bdr)
+    kh := fi18n.tr(loc, "forge.save_as_keys")
+    _ := fonts.draw_ui_text_cy(raster, px + 16, py + 245, 32, 10.5, th.muted_rgb, 225, false, &kh, px + 12, py + 245, px + pw - 12, py + ph - 1)
+}
+
+pub fn handle_save_as_click(a $&ForgeApp, mx int, my int) bool {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    save_as_modal_bounds(a.width, a.height, $&px, $&py, $&pw, $&ph)
+    if !fcore.rect_contains(px, py, pw, ph, mx, my) {
+        a.save_as_open = false
+        a.on_save_as_cancelled()
+        a.needs_full_redraw = true
+        << true
+    }
+    if fcore.rect_contains(px + pw - 34, py + 6, 24, 24, mx, my) {
+        a.save_as_open = false
+        a.on_save_as_cancelled()
+        a.needs_full_redraw = true
+        << true
+    }
+    if my >= py + 132 && my <= py + 158 && mx >= px + 16 && mx < px + pw - 16 {
+        idx := seg_group_hit(mx, px + 16, pw - 32, 4)
+        if idx >= 0 { a.save_as_enc = idx }
+        a.needs_full_redraw = true
+        << true
+    }
+    if my >= py + 162 && my <= py + 188 && mx >= px + 16 && mx < px + pw - 16 {
+        idx := seg_group_hit(mx, px + 16, pw - 32, 3)
+        if idx >= 0 { a.save_as_enc = 4 + idx }
+        a.needs_full_redraw = true
+        << true
+    }
+    if my >= py + 203 && my <= py + 229 && mx >= px + 72 && mx < px + 220 {
+        idx := seg_group_hit(mx, px + 72, 148, 2)
+        if idx >= 0 { a.save_as_crlf = idx == 1 }
+        a.needs_full_redraw = true
+        << true
+    }
+    if my >= py + 202 && my <= py + 230 {
+        if mx >= px + pw - 196 && mx < px + pw - 110 {
+            a.save_as_open = false
+            a.on_save_as_cancelled()
+            a.needs_full_redraw = true
+        } else if mx >= px + pw - 102 && mx < px + pw - 16 {
+            buf_copy := a.save_as_buf + ""
+            _ := a.save_active_as(&buf_copy, a.save_as_enc, a.save_as_crlf)
+        }
+        << true
+    }
+    << true
+}
+
+pub fn handle_save_as_text(a $&ForgeApp, text &string) bool {
+    if !a.save_as_open { << false }
+    pasted := clean_single_line_paste(text, 200 - a.save_as_buf.len)
+    if pasted.len > 0 {
+        a.save_as_buf = a.save_as_buf + pasted
+        a.needs_full_redraw = true
+    }
+    << true
+}
+
+pub fn handle_save_as_key(a $&ForgeApp, code int, mods int) bool {
+    if !a.save_as_open { << false }
+    has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
+    if code == 27 {
+        a.save_as_open = false
+        a.on_save_as_cancelled()
+    } else if has_cmd && (code == 99 || code == 67) {
+        _ := plat.host_clipboard_set(&a.save_as_buf)
+    } else if has_cmd && (code == 118 || code == 86) {
+        clip := plat.host_clipboard_get()
+        pasted := clean_single_line_paste(&clip, 200 - a.save_as_buf.len)
+        if pasted.len > 0 { a.save_as_buf = a.save_as_buf + pasted }
+    } else if has_cmd && (code == 8 || code == 127) {
+        a.save_as_buf = ""
+    } else if code == 8 || code == 127 {
+        a.save_as_buf = utf8_pop_char(&a.save_as_buf)
+    } else if code == 10 || code == 13 {
+        buf_copy := a.save_as_buf + ""
+        _ := a.save_active_as(&buf_copy, a.save_as_enc, a.save_as_crlf)
+    } else if !has_cmd && code >= 32 && code < 127 {
+        if a.save_as_buf.len < 200 { a.save_as_buf = a.save_as_buf + fcore.ascii_char(code) }
+    }
+    a.needs_full_redraw = true
+    << true
+}

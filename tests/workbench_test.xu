@@ -182,15 +182,402 @@ fn main() {
     by := py + fapp.STUDIO_BODY_Y
     _ := fapp.handle_prefs_click($&app, lx + 170, by + fapp.SURF_BG_Y + 10, &fonts)
     s.check(app.theme.bg_style == fcore.BG_DOTS, "surface click hits Dots backdrop via ui_metrics")
-    _ := fapp.handle_prefs_click($&app, lx + 60 + 85 * 3 + 10, by + fapp.SURF_SCR_Y + 10, &fonts)
-    s.check(app.theme.scrollbar_style == fcore.SCROLLBAR_HIDDEN, "surface click hits Hidden scrollbar via ui_metrics")
+    _ := fapp.handle_prefs_click($&app, lx + 60 + 280, by + fapp.SURF_SCR_Y + 10, &fonts)
+    s.check(app.theme.scrollbar_style == fcore.SCROLLBAR_HIDDEN, "surface click hits Hidden scrollbar via seg_group_hit")
     app.close_studio_drawer()
     s.check(!app.prefs_open && !app.is_studio_text_focused(), "close_studio_drawer clears open & focus")
 
-    // i18n check
+    // seg_group_hit bounds check
+    s.check(fapp.seg_group_hit(100, 100, 400, 4) == 0 && fapp.seg_group_hit(250, 100, 400, 4) == 1 && fapp.seg_group_hit(499, 100, 400, 4) == 3 && fapp.seg_group_hit(500, 100, 400, 4) == -1, "seg_group_hit bounds")
+
+    // Clickable statusbar (all 5 non-overlapping segments)
+    app.cfg.chrome_style = fcore.CHROME_FULL
+    app.cfg.show_statusbar = true
+    app.out_open = false
+    app.goto_open = false
+    app.palette_open = false
+    lay := fapp.compute_statusbar_layout($&fonts, &app)
+    s.check(lay.diag.x + lay.diag.w < lay.pos.x && lay.pos.x + lay.pos.w < lay.lang.x && lay.lang.x + lay.lang.w < lay.enc.x && lay.enc.x + lay.enc.w < lay.eol.x && lay.eol.x + lay.eol.w < lay.indent.x && lay.indent.x + lay.indent.w <= app.width, "statusbar segments non-overlapping")
+    sb_y := app.height - 10
+    _ := app.handle_pointer_down(lay.diag.x + 12, sb_y, 0, $&fonts)
+    s.check(app.out_open && app.out_tab == 1, "statusbar diag opens Problems")
+    _ := app.handle_pointer_down(lay.diag.x + 12, sb_y, 0, $&fonts)
+    s.check(!app.out_open, "statusbar diag toggles Problems off")
+    _ := app.handle_pointer_down(lay.pos.x + 10, sb_y, 0, $&fonts)
+    s.check(app.goto_open, "statusbar pos opens Go-to-Line")
+    app.goto_open = false
+    _ := app.handle_pointer_down(lay.lang.x + 10, sb_y, 0, $&fonts)
+    s.check(app.palette_open && app.palette_query == "lang:", "statusbar lang opens filtered palette")
+    app.palette_open = false
+    _ := app.handle_pointer_down(lay.enc.x + 10, sb_y, 0, $&fonts)
+    s.check(app.palette_open && app.palette_query == "enc:", "statusbar enc opens filtered palette")
+    app.palette_open = false
+    pi_sb := app.active_pane_index()
+    prev_crlf := app.panes[pi_sb].doc.crlf
+    _ := app.handle_pointer_down(lay.eol.x + 8, sb_y, 0, $&fonts)
+    s.check(app.panes[pi_sb].doc.crlf != prev_crlf, "statusbar eol toggles LF/CRLF")
+    app.cfg.insert_spaces = true
+    app.cfg.tab_size = 2
+    _ := app.handle_pointer_down(lay.indent.x + 8, sb_y, 0, $&fonts)
+    s.check(app.cfg.insert_spaces && app.cfg.tab_size == 4, "statusbar indent cycles 2->4 spaces")
+    _ := app.handle_pointer_down(lay.indent.x + 8, sb_y, 0, $&fonts)
+    s.check(!app.cfg.insert_spaces && app.cfg.tab_size == 4, "statusbar indent cycles spaces->tabs")
+    _ := app.handle_pointer_down(lay.indent.x + 8, sb_y, 0, $&fonts)
+    s.check(app.cfg.insert_spaces && app.cfg.tab_size == 2, "statusbar indent cycles tabs->2 spaces")
+
+    // Find bar auto-seed & direct-manipulation clicks (▸, Aa, W, ↓, ×)
+    app.panes[pi_sb].doc.set_cursor_pos(0, false)
+    app.panes[pi_sb].doc.set_cursor_pos(2, true)
+    app.open_find_bar(false)
+    s.check(app.find_open && !app.replace_open && app.find_query.len == 2, "open_find_bar auto-seeds single-line selection")
+    $fbx := 0
+    $fby := 0
+    $fbw := 0
+    fapp.find_bar_origin(&app, $&fbx, $&fby, $&fbw)
+    _ := app.handle_pointer_down(fbx + 15, fby + 20, 0, $&fonts)
+    s.check(app.replace_open, "find chevron expands replace row")
+    _ := app.handle_pointer_down(fbx + fbw - 116, fby + 20, 0, $&fonts)
+    s.check(app.search_opts.case_sensitive, "find Aa toggles case sensitive")
+    _ := app.handle_pointer_down(fbx + fbw - 90, fby + 20, 0, $&fonts)
+    s.check(app.search_opts.whole_word, "find W toggles whole word")
+    _ := app.handle_pointer_down(fbx + fbw - 41, fby + 20, 0, $&fonts)
+    _ := app.handle_pointer_down(fbx + fbw - 17, fby + 20, 0, $&fonts)
+    s.check(!app.find_open, "find close button closes bar")
+
+    // Cmd+K palette toggle & hover cursor feedback
+    s.check(app.handle_key_down(107, fcore.MOD_CMD, &fonts) && app.palette_open, "Cmd+K opens command palette")
+    s.check(app.handle_key_down(107, fcore.MOD_CMD, &fonts) && !app.palette_open, "Cmd+K closes command palette")
+    s.check(app.hover_cursor_shape(lay.eol.x + 8, sb_y) == fcore.CUR_POINTER, "statusbar hover uses pointer cursor")
+    s.check(app.hover_cursor_shape(fapp.toolbar_btn_x(app.width, 1) + 10, 20) == fcore.CUR_POINTER, "toolbar button hover uses pointer cursor")
+
+    // i18n check (core + full 24 skin slots + new UX keys across EN/ZH/JA)
     s.check(fi18n.tr(fi18n.LOCALE_ZH, "forge.title") == "天工", "zh-CN title")
     s.check(fi18n.tr(fi18n.LOCALE_JA, "forge.btn_save") == "保存", "ja-JP save")
     s.check(fi18n.tr(fi18n.LOCALE_EN, "forge.title") == "Forge", "en-US title")
+    $i18n_ok := true
+    for si in 0:fcore.SKIN_SLOT_COUNT {
+        en_s := fi18n.tr_skin_slot(fi18n.LOCALE_EN, si)
+        zh_s := fi18n.tr_skin_slot(fi18n.LOCALE_ZH, si)
+        ja_s := fi18n.tr_skin_slot(fi18n.LOCALE_JA, si)
+        if en_s.len == 0 || zh_s.len == 0 || ja_s.len == 0 || zh_s == en_s || ja_s == en_s {
+            i18n_ok = false
+        }
+    }
+    s.check(i18n_ok, "all 24 skin slots localized in EN/ZH/JA")
+    req_keys := [
+        "forge.opt_dots", "forge.prof_coding", "forge.vw_minimap",
+        "forge.empty_cmd", "forge.modal_keys", "forge.ch_hue", "forge.sb_hint_eol",
+        "forge.skin_custom_hdr", "forge.find_ph", "forge.replace_all"
+    ]
+    $keys_ok := true
+    for ki in 0:req_keys.len {
+        kk := req_keys[ki]
+        ev := fi18n.tr(fi18n.LOCALE_EN, kk + "")
+        zv := fi18n.tr(fi18n.LOCALE_ZH, kk + "")
+        jv := fi18n.tr(fi18n.LOCALE_JA, kk + "")
+        if ev == kk || zv == kk || jv == kk || zv == ev || jv == ev {
+            keys_ok = false
+        }
+    }
+    s.check(keys_ok, "UX i18n keys populated across EN/ZH/JA")
+
+    // UTF-8 safe single-char pop
+    s.check(fapp.utf8_pop_char(&"ab天工") == "ab天" && fapp.utf8_pop_char(&"ab天") == "ab" && fapp.utf8_pop_char(&"a") == "", "utf8_pop_char handles CJK & ASCII")
+
+    // Traffic lights & titlebar drag region checks
+    app.prefs_open = false
+    app.palette_open = false
+    app.quick_open = false
+    app.find_open = false
+    app.goto_open = false
+    app.cfg.chrome_style = fcore.CHROME_FULL
+    s.check(app.is_titlebar_drag_region(300, 20, $&fonts), "empty breadcrumb is titlebar drag region")
+    s.check(!app.is_titlebar_drag_region(20, 20, $&fonts), "traffic light excluded from drag")
+    s.check(!app.is_titlebar_drag_region(fapp.toolbar_btn_x(app.width, 1) + 10, 20, $&fonts), "toolbar button excluded from drag")
+    app.request_exit = false
+    app.request_minimize = false
+    app.request_toggle_max = false
+    _ := app.handle_pointer_down(20, 20, 0, $&fonts)
+    s.check(app.confirm_mode == 2 && !app.request_exit, "red traffic light prompts when dirty tabs exist")
+    app.confirm_cancel_action()
+    _ := app.handle_pointer_down(40, 20, 0, $&fonts)
+    _ := app.handle_pointer_down(60, 20, 0, $&fonts)
+    s.check(app.request_minimize && app.request_toggle_max, "traffic lights set minimize/toggle_max")
+    app.request_exit = false
+    app.request_minimize = false
+    app.request_toggle_max = false
+    app.cfg.chrome_style = fcore.CHROME_ZEN
+    s.check(!app.is_titlebar_drag_region(300, 20, $&fonts), "zen mode disables titlebar drag")
+    app.cfg.chrome_style = fcore.CHROME_FULL
+
+    // Find bar focus release on editor click, Shift+Enter reverse, Replace Enter, Goto outside click, docked origin
+    app.open_file("main.xu", 1, 1, &fonts)
+    app.layout(1280, 800)
+    $fbx_free := 0
+    $fby_free := 0
+    $fbw_free := 0
+    fapp.find_bar_origin(&app, $&fbx_free, $&fby_free, $&fbw_free)
+    app.prefs_open = true
+    app.cfg.studio_docked = true
+    $fbx_dock := 0
+    $fby_dock := 0
+    $fbw_dock := 0
+    fapp.find_bar_origin(&app, $&fbx_dock, $&fby_dock, $&fbw_dock)
+    s.check(fbx_dock == fbx_free - 424, "find_bar_origin shifts left when studio docked")
+    app.prefs_open = false
+
+    app.find_query = "fn"
+    app.open_find_bar(true)
+    s.check(app.find_open && app.find_focus == 0, "find opens focused on input 0")
+    // Click editor area below find bar -> releases focus while keeping bar open
+    _ := app.handle_pointer_down(400, 260, 0, $&fonts)
+    s.check(app.find_open && app.find_focus == -1, "clicking editor releases find focus")
+    len_before := app.panes[app.active_pane_index()].doc.table.total_len
+    s.check(app.handle_text_input(&"z", &fonts) && app.panes[app.active_pane_index()].doc.table.total_len == len_before + 1, "typing while find unfocused edits document")
+    _ := app.panes[app.active_pane_index()].doc.undo()
+    // Esc closes unfocused find bar
+    s.check(app.handle_key_down(27, 0, &fonts) && !app.find_open, "Esc closes unfocused find bar")
+
+    // Go-to-Line dismissed on outside click
+    app.goto_open = true
+    _ := app.handle_pointer_down(400, 260, 0, $&fonts)
+    s.check(!app.goto_open, "clicking outside Go-to-Line closes it")
+
+    // Middle-click closes tab
+    app.open_file("README.md", 1, 1, &fonts)
+    tabs_before := app.panes.len
+    s.check(app.handle_middle_click(app.editor_origin_x() + 24, fcore.TITLEBAR_H + 16, $&fonts) && app.panes.len == tabs_before - 1, "middle-click closes tab")
+
+    // Output panel top-edge resize & wheel scroll + modal wheel scroll
+    app.out_open = true
+    app.out_lines = ["l0", "l1", "l2", "l3", "l4"]
+    app.out_scroll = 0
+    app.layout(1280, 800)
+    oy := app.height - app.chrome_bottom_height() - app.effective_output_h()
+    s.check(app.hover_cursor_shape(500, oy) == fcore.CUR_NS_RESIZE, "output top edge uses NS_RESIZE cursor")
+    _ := app.handle_pointer_down(500, oy, 0, $&fonts)
+    s.check(app.drag_kind == 3, "output top edge starts resize drag")
+    _ := app.handle_pointer_move(500, oy - 40, &fonts)
+    s.check(app.out_h > fcore.OUTPUT_DEF_H, "dragging output top edge grows panel height")
+    app.handle_pointer_up()
+    s.check(app.handle_wheel(500, oy + 60, -2) && app.out_scroll == 2, "wheel inside output panel scrolls output")
+    app.out_open = false
+
+    app.palette_open = true
+    app.palette_sel = 0
+    s.check(app.handle_wheel(640, 200, -1) && app.palette_sel == 1, "wheel inside palette moves selection")
+    s.check(app.hover_cursor_shape(640, 180) == fcore.CUR_POINTER, "modal row uses pointer cursor")
+    app.palette_open = false
+
+    // Cursor shapes: sidebar edge, gutter vs code, find bar
+    app.sidebar_open = true
+    app.cfg.show_sidebar = true
+    app.cfg.sidebar_right = false
+    app.layout(1280, 800)
+    sb_w := app.effective_sidebar_w()
+    s.check(app.hover_cursor_shape(sb_w, 200) == fcore.CUR_EW_RESIZE, "sidebar edge uses EW_RESIZE cursor")
+    s.check(app.hover_cursor_shape(sb_w + 18, 200) == fcore.CUR_ARROW, "editor gutter uses ARROW cursor")
+    s.check(app.hover_cursor_shape(sb_w + 160, 200) == fcore.CUR_TEXT, "editor code uses TEXT cursor")
+    app.find_open = true
+    s.check(app.hover_cursor_shape(fbx_free + 20, fby_free + 20) == fcore.CUR_ARROW, "find bar overrides editor TEXT cursor")
+    app.find_open = false
+
+    // New file starts completely blank & Cmd+S prompts Save As modal
+    app.new_xu_file()
+    new_pi := app.active_pane_index()
+    s.check(app.panes[new_pi].doc.table.total_len == 0 && app.panes[new_pi].doc.line_count() == 1 && app.panes[new_pi].doc.line_text(0) == "" && !app.panes[new_pi].doc.dirty, "new file starts completely blank")
+    app.save_active()
+    s.check(app.save_as_open, "Cmd+S on untitled opens Save As modal")
+    app.save_as_open = false
+    s.check(app.handle_key_down(115, fcore.MOD_CMD | fcore.MOD_SHIFT, &fonts) && app.save_as_open, "Cmd+Shift+S opens Save As modal")
+    app.save_as_open = false
+
+    // Sidebar file size populated for main.xu
+    $main_sz := 0
+    for si in 0:app.sidebar_nodes.len {
+        if app.sidebar_nodes[si].name == "main.xu" { main_sz = app.sidebar_nodes[si].size }
+    }
+    s.check(main_sz > 1000, "sidebar populates file size for main.xu")
+
+    // Save As GBK + CRLF roundtrip & language re-detection + reopen
+    zh_txt := "// 天工测试\nfn main() {}\n"
+    _ := app.handle_text_input(&zh_txt, &fonts)
+    tmp_p := "/tmp/forge_save_as_test.xu"
+    s.check(app.save_active_as(&tmp_p, fcore.ENC_GBK, true), "save_active_as writes GBK + CRLF")
+    s.check(!app.save_as_open && !app.panes[new_pi].doc.is_untitled && app.panes[new_pi].doc.lang_id == 1 && app.panes[new_pi].doc.encoding == fcore.ENC_GBK && app.panes[new_pi].doc.crlf, "save_active_as updates metadata & lang")
+    raw_disk := plat.try_read(tmp_p + "", "")
+    gbk_tbl := plat.platform_read_asset_bytes("gbk_u16.bin")
+    s.check(fcore.detect_encoding(&raw_disk, true) == fcore.ENC_GBK, "disk bytes detected as GBK")
+    s.check(fcore.decode_bytes_to_utf8(&raw_disk, fcore.ENC_GBK, &gbk_tbl) == "// 天工测试\r\nfn main() {}\r\n", "disk GBK + CRLF matches exact text")
+    app.reopen_active_with_encoding(fcore.ENC_GBK)
+    s.check(app.panes[new_pi].doc.line_text(0) == "// 天工测试", "reopen_active_with_encoding restores Chinese")
+    _ := plat.fs_remove(&tmp_p)
+
+    // Unsaved changes confirmation flows (single tab + untitled Save As + app quit + clean exit)
+    $cw := fapp.app_new(1280, 800, fcore.config_default(), ".")
+    cw.new_xu_file()
+    cw.open_file("main.xu", 1, 1, &fonts)
+    s.check(cw.panes.len == 1 && cw.panes[0].doc.title == "main.xu", "opening file replaces clean blank untitled placeholder")
+    cw.open_file("README.md", 1, 1, &fonts)
+    cw.open_file("config.xun", 1, 1, &fonts)
+    s.check(cw.panes.len == 3 && cw.active_pane == 2, "three named tabs open, active=config.xun")
+    cw.close_tab(0)
+    s.check(cw.panes.len == 2 && cw.panes[cw.active_pane].doc.title == "config.xun", "closing earlier tab preserves active tab identity")
+
+    // Tab cycling refreshes Find matches
+    cw.find_query = "fn"
+    cw.open_find_bar(false)
+    _ := cw.handle_key_down(115, fcore.MOD_CMD, &fonts)
+    s.check(cw.find_query == "fn", "Cmd+S while Find focused does not type 's'")
+    _ := cw.handle_key_down(99, fcore.MOD_CMD, &fonts)
+    s.check(cw.find_query == "fn", "Cmd+C while Find focused does not type 'c'")
+    cw.find_focus = -1
+    _ := cw.handle_key_down(9, fcore.MOD_CTRL, &fonts)
+    s.check(cw.active_pane == 0 && cw.panes[0].doc.title == "README.md", "Ctrl+Tab cycles to next tab")
+    _ := cw.handle_key_down(93, fcore.MOD_CMD | fcore.MOD_SHIFT, &fonts)
+    s.check(cw.active_pane == 1, "Cmd+Shift+] cycles forward")
+    _ := cw.handle_key_down(91, fcore.MOD_CMD | fcore.MOD_SHIFT, &fonts)
+    s.check(cw.active_pane == 0, "Cmd+Shift+[ cycles backward")
+    cw.find_open = false
+
+    // Esc collapses selection cleanly
+    cw.panes[0].doc.set_cursor_pos(0, false)
+    cw.panes[0].doc.set_cursor_pos(4, true)
+    s.check(cw.panes[0].doc.has_selection(), "selection created before Esc")
+    s.check(cw.handle_key_down(27, 0, &fonts) && !cw.panes[0].doc.has_selection(), "Esc collapses active selection")
+
+    // Dirty tab close prompt: Cancel keeps, Discard closes, Save & Close writes named file
+    tmp_close := "/tmp/forge_confirm_close_test.xu"
+    _ := plat.atomic_write_file(tmp_close + "", "fn a() {}\n")
+    cw.open_file(tmp_close + "", 1, 1, &fonts)
+    c_idx := cw.active_pane_index()
+    _ := cw.handle_text_input(&"x", &fonts)
+    s.check(cw.panes[c_idx].doc.dirty, "edited named file is dirty")
+    cw.close_tab(c_idx)
+    s.check(cw.confirm_mode == 1 && cw.panes.len == 3, "dirty close_tab opens confirm modal without closing")
+    s.check(cw.handle_text_input(&"y", &fonts) && cw.panes[c_idx].doc.line_text(0)[0] == 120, "confirm modal blocks background text input")
+    _ := cw.handle_key_down(27, 0, &fonts)
+    s.check(cw.confirm_mode == 0 && cw.panes.len == 3, "Esc cancels confirm close modal")
+    cw.close_tab(c_idx)
+    cw.confirm_save_action()
+    s.check(cw.confirm_mode == 0 && cw.panes.len == 2, "Save & Close closes tab after saving")
+    s.check(plat.try_read(tmp_close + "", "")[0] == 120, "Save & Close persisted edit to disk")
+
+    // Dirty untitled close -> Save -> Save As -> completing Save As closes tab
+    cw.new_xu_file()
+    u_idx := cw.active_pane_index()
+    _ := cw.handle_text_input(&"hello", &fonts)
+    cw.close_tab(u_idx)
+    s.check(cw.confirm_mode == 1, "dirty untitled tab prompts confirm close")
+    cw.confirm_save_action()
+    s.check(cw.confirm_mode == 0 && cw.save_as_open && cw.pending_close_after_save == u_idx, "untitled Save & Close opens Save As")
+    s.check(cw.save_active_as(&tmp_close, fcore.ENC_UTF8, false), "Save As finishes pending close")
+    s.check(cw.panes.len == 2 && !cw.save_as_open, "completing Save As closes the untitled tab")
+
+    // Cmd+C inside Save As never types 'c'
+    cw.open_save_as_modal()
+    buf_before := cw.save_as_buf + ""
+    _ := cw.handle_key_down(99, fcore.MOD_CMD, &fonts)
+    s.check(cw.save_as_buf == buf_before, "Cmd+C in Save As does not type 'c'")
+    _ := cw.handle_key_down(27, 0, &fonts)
+
+    // App quit with dirty tab: Cancel aborts, Discard quits, Save All saves & quits, clean quits immediately
+    cw.open_file(tmp_close + "", 1, 1, &fonts)
+    _ := cw.handle_text_input(&"!", &fonts)
+    _ := cw.handle_key_down(113, fcore.MOD_CMD, &fonts)
+    s.check(cw.confirm_mode == 2 && !cw.request_exit, "Cmd+Q prompts when dirty tabs exist")
+    cw.confirm_cancel_action()
+    s.check(cw.confirm_mode == 0 && !cw.request_exit, "Cancel aborts quit")
+    cw.request_close_app()
+    cw.confirm_save_action()
+    s.check(cw.request_exit && cw.dirty_pane_count() == 0, "Save All saves dirty named file and exits")
+    cw.request_exit = false
+    cw.request_close_app()
+    s.check(cw.request_exit && cw.confirm_mode == 0, "clean app quits immediately")
+    cw.request_exit = false
+    _ := cw.handle_text_input(&"?", &fonts)
+    cw.request_close_app()
+    s.check(cw.confirm_mode == 2, "dirty tab triggers quit prompt")
+    cw.confirm_discard_action()
+    s.check(cw.request_exit && cw.confirm_mode == 0, "Don't Save exits without saving")
+    _ := plat.fs_remove(&tmp_close)
+
+    // Config audit: lock_skin_geometry preserves default skin geometry with no prior overrides
+    $ca := fapp.app_new(1280, 800, fcore.config_default(), ".")
+    ca.cfg.lock_skin_geometry = true
+    _ := ca.apply_skin_by_id_or_path("catppuccin-mocha")
+    s.check(ca.theme.name == "catppuccin-mocha" && ca.theme.corner_radius == 6 && ca.theme.tab_style == fcore.TAB_STYLE_LIFTED, "lock_skin_geometry preserves base skin geometry without manual overrides")
+    ca.cfg.lock_skin_geometry = false
+
+    // Soft word_wrap: render hash diff, scroll_x=0, continuation row hit-test, hwheel blocked
+    $long_ln := ""
+    for _ in 0:18 { long_ln = long_ln + "wrapped_token_segment " }
+    long_ln = long_ln + "\nsecond_line\n"
+    tmp_wrap := "/tmp/forge_wrap_test.txt"
+    _ := plat.atomic_write_file(tmp_wrap + "", long_ln)
+    ca.open_file(tmp_wrap + "", 1, 1, &fonts)
+    $rast_w := plat.sw_raster_new(1280, 800)
+    ca.cfg.word_wrap = false
+    ca.render($&rast_w, $&fonts)
+    h_nowrap := rast_w.pixel_sample_hash()
+    ca.cfg.word_wrap = true
+    ca.panes[0].scroll_x = 120
+    ca.panes[0].ensure_scroll_visible(&ca.cfg, &fonts)
+    s.check(ca.panes[0].scroll_x == 0, "word_wrap ensure_scroll_visible resets scroll_x to 0")
+    s.check(!ca.handle_hwheel(400, 300, -3, &fonts), "word_wrap ignores horizontal wheel")
+    ca.render($&rast_w, $&fonts)
+    h_wrap := rast_w.pixel_sample_hash()
+    s.check(h_nowrap != h_wrap, "word_wrap changes rendered canvas")
+    wp_x := ca.panes[0].viewport.x
+    wp_y := ca.panes[0].viewport.y
+    wp_py := frend.vp_pad_y(&ca.panes[0].viewport)
+    _ := ca.panes[0].handle_pointer_down(wp_x + 80, wp_y + wp_py + fonts.cell_h + 2, 0, 50, &ca.cfg, &ca.theme, &fonts)
+    s.check(ca.panes[0].doc.primary_row() == 0 && ca.panes[0].doc.primary_offset() > 20, "clicking wrapped continuation row stays on line 0")
+    _ := plat.fs_remove(&tmp_wrap)
+
+    // Compact chrome honors TABBAR_HIDDEN and TABBAR_AUTO
+    ca.cfg.chrome_style = fcore.CHROME_COMPACT
+    ca.cfg.tab_bar_mode = fcore.TABBAR_HIDDEN
+    s.check(!ca.is_tabbar_visible(), "compact chrome honors TABBAR_HIDDEN")
+    ca.cfg.tab_bar_mode = fcore.TABBAR_AUTO
+    s.check(!ca.is_tabbar_visible(), "compact chrome TABBAR_AUTO hides single tab")
+    ca.new_xu_file()
+    s.check(ca.is_tabbar_visible(), "compact chrome TABBAR_AUTO shows 2+ tabs")
+    ca.cfg.chrome_style = fcore.CHROME_FULL
+    ca.cfg.tab_bar_mode = fcore.TABBAR_TOP
+
+    // Hot-reload config.xun & failed wallpaper cache
+    hr := "theme = \"nord\"\nfont_size = 17\nword_wrap = true\nlocale = \"en-US\"\nbg_image = \"/tmp/__forge_missing_wp__.png\"\nbg_style = \"image\"\n"
+    ca.hot_reload_config_file(&hr)
+    s.check(ca.theme.name == "nord" && ca.cfg.font_size == 17 && ca.cfg.word_wrap && ca.locale == fi18n.LOCALE_EN, "hot_reload_config_file updates app state")
+    s.check(ca.bg_img.path == "/tmp/__forge_missing_wp__.png" && ca.bg_img.width == 0, "ensure_bg_image_loaded caches missing PNG path")
+
+    // Preferences toggles (Row 2/3, relative_line_numbers auto-enables line numbers) & wheel isolation
+    ca.prefs_open = true
+    ca.prefs_tab = 1
+    ca.cfg.show_line_numbers = false
+    ca.cfg.relative_line_numbers = false
+    $ppx := 0
+    $ppy := 0
+    $ppw := 0
+    $pph := 0
+    fapp.prefs_panel_bounds_for_app(&ca, $&ppx, $&ppy, $&ppw, $&pph)
+    plx := ppx + fapp.STUDIO_PAD_X
+    pby := ppy + fapp.PREFS_BODY_Y
+    _ := ca.handle_pointer_down(plx + 150, pby + fapp.PREFS_VIEW1_Y + 10, 0, $&fonts)
+    s.check(ca.cfg.relative_line_numbers && ca.cfg.show_line_numbers, "enabling relative line numbers enables show_line_numbers")
+    ca.cfg.word_wrap = false
+    _ := ca.handle_pointer_down(plx + 300, pby + fapp.PREFS_VIEW2_Y + 10, 0, $&fonts)
+    s.check(ca.cfg.word_wrap, "prefs Row 2 toggles word_wrap")
+    ca.cfg.auto_indent = true
+    ca.cfg.trim_trailing_whitespace = false
+    ca.cfg.final_newline = true
+    _ := ca.handle_pointer_down(plx + 120, pby + fapp.PREFS_VIEW3_Y + 10, 0, $&fonts)
+    _ := ca.handle_pointer_down(plx + 220, pby + fapp.PREFS_VIEW3_Y + 10, 0, $&fonts)
+    _ := ca.handle_pointer_down(plx + 320, pby + fapp.PREFS_VIEW3_Y + 10, 0, $&fonts)
+    s.check(!ca.cfg.auto_indent && ca.cfg.trim_trailing_whitespace && !ca.cfg.final_newline, "prefs Row 3 toggles auto_indent, trim_ws, final_nl")
+    ca.panes[0].scroll_y = 0
+    s.check(ca.handle_wheel(ppx + 80, ppy + 200, -5) && ca.panes[0].scroll_y == 0, "wheel inside Editor Settings does not scroll editor")
 
     println("[WORKBENCH-TEST] passed=" + str(s.passed) + " failed=" + str(s.failed))
     if s.failed > 0 { <<< 1 }

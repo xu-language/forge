@@ -45,8 +45,7 @@ fn analyze_braces_generic(
     $str_line := 1
     $str_col := 1
     $in_line_cmt := false
-    $line_start := true
-    $line_buf := ""
+    $line_start_pos := 0
 
     while pos < raw.len {
         ch := (*raw)[pos] & 255
@@ -55,22 +54,21 @@ fn analyze_braces_generic(
                 out_diags.push(Diagnostic{line: str_line, col: str_col, severity: DIAG_ERROR, message: "unclosed string literal"})
                 in_str = false
             }
-            if is_xu && line_buf.len > 0 {
-                tr := strings.trim_space(&line_buf)
+            if is_xu && pos > line_start_pos {
+                line_seg := (*raw)[line_start_pos:pos]
+                tr := strings.trim_space(&line_seg)
                 if fcore.starts_with(&tr, "#") || (!fcore.starts_with(&tr, "//") && fcore.index_of(&tr, " #", 0) > 0) {
                     *out_imp += 1
                 }
                 if fcore.starts_with(&tr, "fn ") || fcore.starts_with(&tr, "pub fn ") { *out_fn += 1 }
             }
-            line_buf = ""
+            line_start_pos = pos + 1
             in_line_cmt = false
-            line_start = true
             line += 1
             col = 1
             pos += 1
             ->
         }
-        line_buf.push_byte(ch)
         if in_blk_cmt {
             if ch == 42 && pos + 1 < raw.len && ((*raw)[pos + 1] & 255) == 47 {
                 in_blk_cmt = false
@@ -141,13 +139,12 @@ fn analyze_braces_generic(
                 brackets = 0
             }
         }
-        _ := line_start
-        line_start = false
         pos += 1
         col += 1
     }
-    if is_xu && line_buf.len > 0 {
-        tr := strings.trim_space(&line_buf)
+    if is_xu && raw.len > line_start_pos {
+        line_seg := (*raw)[line_start_pos : raw.len]
+        tr := strings.trim_space(&line_seg)
         if fcore.starts_with(&tr, "#") || (!fcore.starts_with(&tr, "//") && fcore.index_of(&tr, " #", 0) > 0) {
             *out_imp += 1
         }
@@ -172,13 +169,13 @@ fn analyze_braces_generic(
 }
 
 pub fn analyze_document(doc &ftext.TextDocument) AnalysisResult {
-    raw := doc.table.slice(0, doc.table.total_len)
     lc := doc.table.line_count()
     $diags := []Diagnostic{}
     $fn_cnt := 0
     $imp_cnt := 0
     lid := doc.lang_id
     if is_brace_lang(lid) {
+        raw := doc.table.slice(0, doc.table.total_len)
         ok := analyze_braces_generic(&raw, lid == fsyn.LANG_XU, $&fn_cnt, $&imp_cnt, $&diags)
         if !ok {
             first := diags[0]
@@ -190,15 +187,16 @@ pub fn analyze_document(doc &ftext.TextDocument) AnalysisResult {
                 diags: diags
             }
         }
-        $sum := fsyn.language_name(lid) + " OK · " + str(lc) + " lines"
+        sz_s := fcore.format_file_size(doc.table.total_len)
+        $sum := fsyn.language_name(lid) + " OK · " + str(lc) + " lines · " + sz_s
         if lid == fsyn.LANG_XU {
-            sum = "XU Check OK · " + str(fn_cnt) + " fn · " + str(imp_cnt) + " imports · " + str(lc) + " lines"
+            sum = "XU Check OK · " + str(fn_cnt) + " fn · " + str(imp_cnt) + " imports · " + str(lc) + " lines · " + sz_s
         }
         << AnalysisResult{ok: true, summary: sum, fn_count: fn_cnt, import_count: imp_cnt, diags: diags}
     }
     << AnalysisResult{
         ok: true,
-        summary: fsyn.language_name(lid) + " · " + str(lc) + " lines · " + str(doc.table.total_len) + " B",
+        summary: fsyn.language_name(lid) + " · " + str(lc) + " lines · " + fcore.format_file_size(doc.table.total_len),
         fn_count: 0,
         import_count: 0,
         diags: diags

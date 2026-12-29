@@ -20,7 +20,7 @@ endif
 APP_SRCS := $(shell find . -maxdepth 3 -name '*.xu' ! -path './tests/*' ! -name '*_test.xu') xu.xun
 OUT ?= build/screenshot.png
 
-.PHONY: all build forge run smoke screenshot test verify-layering verify-version verify-standalone check macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64 all-targets clean
+.PHONY: all build forge run smoke screenshot test bench verify-layering verify-version verify-standalone check macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64 all-targets clean
 
 all: build
 
@@ -48,6 +48,13 @@ screenshot: $(FORGE_BIN)
 test:
 	$(XU) run tests/editor_test.xu
 	$(XU) run tests/workbench_test.xu
+	$(XU) run tests/perf_test.xu
+
+bench:
+	@mkdir -p build
+	@rm -f build/forge_perf
+	$(XU) build tests/perf_test.xu -o build/forge_perf
+	./build/forge_perf
 
 verify-layering:
 	python3 scripts/check_layering.py

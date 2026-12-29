@@ -22,6 +22,10 @@ pub struct HostDesktopWindow {
     pub pending_text []string
     pub last_title string
     pub last_focused bool
+    pub last_drag_ok bool
+    pub last_ime_key int
+    pub wheel_acc_x f64
+    pub wheel_acc_y f64
     pub gpu HostGpuPresenter
 }
 
@@ -134,6 +138,10 @@ pub fn host_desktop_window_empty() HostDesktopWindow {
         pending_text: []string{},
         last_title: "",
         last_focused: true,
+        last_drag_ok: true,
+        last_ime_key: -1,
+        wheel_acc_x: 0.0,
+        wheel_acc_y: 0.0,
         gpu: host_gpu_presenter_empty()
     }
 }
@@ -237,7 +245,7 @@ pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) 
     ht := window.HitTestMargins{
         titlebar_height: fcore.TITLEBAR_H,
         resize_border: 6,
-        drag_exclude_right: 360,
+        drag_exclude_right: 470,
         enabled: true
     }
     hd_win_set_hit_test(&win, &ht)
@@ -250,6 +258,10 @@ pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) 
     h.pending_text = []string{}
     h.last_title = *title + ""
     h.last_focused = true
+    h.last_drag_ok = true
+    h.last_ime_key = -1
+    h.wheel_acc_x = 0.0
+    h.wheel_acc_y = 0.0
     h.active = true
     set_fb_size(w, h_px)
     sc0 := host_desktop_pixel_scale(h)
@@ -296,6 +308,31 @@ pub fn host_desktop_toggle_maximize(h $&HostDesktopWindow) bool {
     }
     hd_win_maximize(&h.wins[0])
     << true
+}
+
+pub fn host_desktop_set_titlebar_drag(h $&HostDesktopWindow, allow_drag bool) {
+    if !h.active || h.wins.len == 0 || allow_drag == h.last_drag_ok { << }
+    h.last_drag_ok = allow_drag
+    ht := window.HitTestMargins{
+        titlebar_height: fcore.TITLEBAR_H,
+        resize_border: 6,
+        drag_exclude_right: 0,
+        enabled: allow_drag
+    }
+    hd_win_set_hit_test(&h.wins[0], &ht)
+}
+
+pub fn host_desktop_set_ime_rect(h $&HostDesktopWindow, x int, y int, w int, h_px int) {
+    if !h.active || h.wins.len == 0 { << }
+    cw := fcore.max_i(2, w)
+    ch := fcore.max_i(12, h_px)
+    key := (x & 0x3FFF) | ((y & 0x3FFF) << 14) | ((ch & 0xFF) << 28)
+    if key == h.last_ime_key { << }
+    h.last_ime_key = key
+    _ := h.wins[0].text_input_area(x, y, cw, ch, 0) >>> (err) {
+        _ := err
+        <<
+    }
 }
 
 pub fn host_desktop_set_cursor(h $&HostDesktopWindow, shape int) {
@@ -535,18 +572,31 @@ fn hd_map_shortcut_ascii(pk int) int {
     << 0
 }
 
+fn hd_sanitize_text_input(raw &string) string {
+    $out := ""
+    $pos := 0
+    while pos < raw.len {
+        $step := 1
+        cp := fcore.utf8_decode_at(raw, pos, $&step)
+        if step <= 0 { <- }
+        if !(cp < 32 || cp == 127 || (cp >= 0xF700 && cp <= 0xF8FF)) {
+            out.push_str((*raw)[pos : pos + step])
+        }
+        pos += step
+    }
+    << out
+}
+
 pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
+    h.pending_text = []string{}
     if !h.active || h.wins.len == 0 { << "" }
     _ := window.pump() >>> (err) {
         _ := err
         << ""
     }
+    _ := req_exit
     st := h.wins[0].state() >>> (err) {
         _ := err
-        << ""
-    }
-    if st.close_requested {
-        *req_exit = true
         << ""
     }
     cur_w := fb_w()
@@ -567,8 +617,8 @@ pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
         }
         if ev.kind == events.EVENT_NONE { <- }
         if ev.kind == events.EVENT_CLOSE_REQUESTED {
-            *req_exit = true
-            <-
+            hd_push_ev($&out, 13, 0, 0, 0)
+            ->
         }
         px := fcore.clamp_i(int(math.round(ev.x * f64(cur_w) / f64(lw))), 0, cur_w)
         py := fcore.clamp_i(int(math.round(ev.y * f64(cur_h) / f64(lh))), 0, cur_h)
@@ -582,12 +632,21 @@ pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
             bb := hd_map_button(ev.button)
             hd_push_ev($&out, 3, px, py, (mods << 16) | bb)
         } else if ev.kind == events.EVENT_WHEEL {
-            $dz := int(math.round(ev.dy * 2.0))
-            if dz == 0 {
-                if ev.dy > 0.0 { dz = 1 }
-                else if ev.dy < 0.0 { dz = -1 }
+            sc := f64(fcore.sel_i(xu_target_os() == PLAT_MACOS, 35, 300)) / 100.0
+            h.wheel_acc_y += ev.dy * sc
+            h.wheel_acc_x += ev.dx * sc
+            $sy := int(h.wheel_acc_y)
+            $sx := int(h.wheel_acc_x)
+            h.wheel_acc_y -= f64(sy)
+            h.wheel_acc_x -= f64(sx)
+            sy = fcore.clamp_i(sy, -24, 24)
+            sx = fcore.clamp_i(sx, -24, 24)
+            if (mods & fcore.MOD_SHIFT) != 0 && sy != 0 && sx == 0 {
+                sx = sy
+                sy = 0
             }
-            if dz != 0 { hd_push_ev($&out, 7, px, py, dz) }
+            if sy != 0 { hd_push_ev($&out, 7, px, py, sy) }
+            if sx != 0 { hd_push_ev($&out, 11, px, py, sx) }
         } else if ev.kind == events.EVENT_KEY_DOWN {
             $ch := hd_map_special_key(ev.physical_key)
             has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL | fcore.MOD_ALT)) != 0
@@ -603,8 +662,10 @@ pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
         } else if ev.kind == events.EVENT_TEXT_INPUT {
             ps := hd_win_pointer_state(&h.wins[0])
             tmods := hd_map_mods(ps.modifiers)
-            if (tmods & (fcore.MOD_CMD | fcore.MOD_CTRL)) == 0 && ev.text.len > 0 {
-                h.pending_text.push(ev.text + "")
+            clean := hd_sanitize_text_input(&ev.text)
+            if (tmods & (fcore.MOD_CMD | fcore.MOD_CTRL)) == 0 && clean.len > 0 {
+                h.pending_text.push(clean)
+                hd_push_ev($&out, 12, 0, 0, h.pending_text.len - 1)
             }
         } else if ev.kind == events.EVENT_RESIZED || ev.kind == events.EVENT_PIXEL_SIZE_CHANGED {
             hd_push_ev($&out, 8, 0, 0, 0)

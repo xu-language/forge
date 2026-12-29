@@ -43,27 +43,28 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
     sub_y := py + STUDIO_SUBTAB_Y
     by := py + STUDIO_BODY_Y
     app.prefs_saved_flash = false
+    if app.skin_bg_focus && !(app.skin_subtab == 2 && my >= by + SURF_IMG_Y && my <= by + SURF_IMG_Y + 26) {
+        if app.skin_bg_buf != app.theme.bg_image {
+            app.push_skin_undo()
+            app.commit_skin_bg_buf(false)
+        }
+    }
     app.clear_studio_focus()
 
     // 3-Subtab Bar
     if my >= sub_y && my <= sub_y + STUDIO_SUBTAB_H {
-        if mx >= lx && mx < lx + 131 { app.skin_subtab = 0 }
-        else if mx >= lx + 131 && mx < lx + 265 { app.skin_subtab = 1 }
-        else if mx >= lx + 265 { app.skin_subtab = 2 }
+        si := seg_group_hit(mx, lx, bw, 3)
+        if si >= 0 { app.skin_subtab = si }
         app.needs_full_redraw = true
         << true
     }
 
-    // Shared Footer
+    // Shared Footer: Edit Source | Save config.xun
     fy := py + ph - STUDIO_FOOTER_OFF
     if my >= fy && my <= fy + STUDIO_FOOTER_H {
-        if mx >= lx && mx < lx + 134 { _ := app.save_current_as_custom_skin() }
-        else if mx >= lx + 142 && mx < lx + 266 { app.open_active_skin_source(fonts) }
-        else if mx >= lx + 274 && mx < lx + 396 {
-            if plat.platform_save_config(&app.cfg) {
-                app.prefs_saved_flash = true
-                app.needs_full_redraw = true
-            }
+        if mx >= lx && mx < lx + 154 { app.open_active_skin_source(fonts) }
+        else if mx >= lx + 158 && mx <= lx + bw {
+            _ := app.save_user_config()
         }
         << true
     }
@@ -73,7 +74,7 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
         $pages := (total_sk + 7) / 8
         if pages <= 0 { pages = 1 }
         cur_page := fcore.clamp_i(app.skin_scroll, 0, pages - 1)
-        lk_x := lx + bw - 82
+        lk_x := lx + bw - 88
         if my >= by && my <= by + 22 {
             if mx >= lk_x {
                 app.cfg.lock_skin_geometry = !app.cfg.lock_skin_geometry
@@ -100,7 +101,7 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
             }
         }
         card_w := (bw - 10) / 2
-        if my >= by + PRESET_GRID_Y && my < by + 294 {
+        if my >= by + PRESET_GRID_Y && my < by + PRESET_GRID_Y + 260 {
             idx := studio_grid_hit(mx, my, lx, by + PRESET_GRID_Y, card_w, PRESET_CARD_H, 10, PRESET_CARD_GAP, 2, 4)
             if idx >= 0 {
                 si := cur_page * 8 + idx
@@ -122,9 +123,8 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
             << true
         }
         if my >= by + PRESET_LIFE_Y && my <= by + PRESET_LIFE_Y + 28 {
-            if mx < lx + 104 { _ := app.save_current_as_custom_skin() }
-            else if mx < lx + 202 { _ := app.clone_active_skin() }
-            else if mx < lx + 318 { app.open_active_skin_source(fonts) }
+            if mx < lx + 138 { _ := app.save_current_as_custom_skin() }
+            else if mx < lx + 266 { _ := app.clone_active_skin() }
             else { _ := app.delete_active_custom_skin() }
             << true
         }
@@ -132,15 +132,14 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
     }
 
     if app.skin_subtab == 1 {
-        if my >= by && my <= by + 24 {
-            if mx < lx + 131 { app.skin_group = 0 }
-            else if mx < lx + 265 { app.skin_group = 1 }
-            else { app.skin_group = 2 }
+        if my >= by && my <= by + 26 {
+            gi := seg_group_hit(mx, lx, bw, 3)
+            if gi >= 0 { app.skin_group = gi }
             app.needs_full_redraw = true
             << true
         }
         card_w := (bw - 10) / 2
-        if my >= by + PAL_GRID_Y && my < by + 230 {
+        if my >= by + PAL_GRID_Y && my < by + PAL_GRID_Y + 206 {
             idx := studio_grid_hit(mx, my, lx, by + PAL_GRID_Y, card_w, PAL_CARD_H, 10, PAL_CARD_GAP, 2, 4)
             if idx >= 0 {
                 app.skin_slot_idx = app.skin_group * 8 + idx
@@ -151,9 +150,10 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
         }
         dy := by + PAL_CTRL_Y
         if my >= dy && my <= dy + 26 {
-            if mx >= lx + 28 && mx < lx + 68 { app.skin_hsl_mode = true }
-            else if mx >= lx + 68 && mx < lx + 108 { app.skin_hsl_mode = false }
-            else if mx >= lx + 114 && mx < lx + 210 { app.skin_hex_focus = true }
+            if mx >= lx + 28 && mx < lx + 108 {
+                mi := seg_group_hit(mx, lx + 28, 80, 2)
+                if mi >= 0 { app.skin_hsl_mode = mi == 0 }
+            } else if mx >= lx + 114 && mx < lx + 210 { app.skin_hex_focus = true }
             else if mx >= lx + 216 && mx < lx + 272 {
                 app.push_skin_undo()
                 app.set_skin_slot_rgb(app.skin_slot_idx, -1)
@@ -177,7 +177,7 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
         if my >= sw_y - 12 && my <= sw_y + 12 {
             sws := quick_color_swatches()
             for i in 0:10 {
-                swx := lx + 15 + i * 40
+                swx := lx + 12 + (i * (bw - 24)) / 9
                 if mx >= swx - 14 && mx <= swx + 14 {
                     app.push_skin_undo()
                     app.set_skin_slot_rgb(app.skin_slot_idx, sws[i])
@@ -194,8 +194,8 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
     }
 
     // Subtab 2: Surface & Material
-    if my >= by + SURF_BG_Y && my <= by + SURF_BG_Y + 24 {
-        bi := studio_row_seg_hit(mx, lx, 80, 5)
+    if my >= by + SURF_BG_Y && my <= by + SURF_BG_Y + 26 {
+        bi := seg_group_hit(mx, lx, bw, 5)
         if bi >= 0 {
             app.push_skin_undo()
             app.cfg.skin_ov.bg_style = bi
@@ -214,7 +214,7 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
         app.needs_full_redraw = true
         << true
     }
-    if my >= by + SURF_IMG_Y && my <= by + SURF_IMG_Y + 24 {
+    if my >= by + SURF_IMG_Y && my <= by + SURF_IMG_Y + 26 {
         if mx < lx + 330 {
             app.skin_bg_focus = true
         } else {
@@ -235,68 +235,80 @@ pub fn handle_skin_studio_click(app $&ForgeApp, mx int, my int, px int, py int, 
         app.needs_full_redraw = true
         << true
     }
-    if my >= by + SURF_TABS_Y && my <= by + SURF_TABS_Y + 24 {
-        ti := studio_row_seg_hit(mx, lx + 60, 85, 4)
+    if my >= by + SURF_TABS_Y && my <= by + SURF_TABS_Y + 26 {
+        ti := seg_group_hit(mx, lx + 60, bw - 60, 4)
         if ti >= 0 {
+            app.push_skin_undo()
             app.cfg.skin_ov.tab_style = ti
             app.refresh_effective_theme()
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + SURF_DENS_Y && my <= by + SURF_DENS_Y + 24 {
-        di := studio_row_seg_hit(mx, lx + 60, 114, 3)
+    if my >= by + SURF_DENS_Y && my <= by + SURF_DENS_Y + 26 {
+        di := seg_group_hit(mx, lx + 60, bw - 60, 3)
         if di >= 0 {
+            app.push_skin_undo()
             app.cfg.skin_ov.density = di
             app.refresh_effective_theme()
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + SURF_ACTLN_Y && my <= by + SURF_ACTLN_Y + 24 {
-        ai := studio_row_seg_hit(mx, lx + 60, 114, 3)
+    if my >= by + SURF_ACTLN_Y && my <= by + SURF_ACTLN_Y + 26 {
+        ai := seg_group_hit(mx, lx + 60, bw - 60, 3)
         if ai >= 0 {
+            app.push_skin_undo()
             app.cfg.skin_ov.active_line_style = ai
             app.refresh_effective_theme()
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + SURF_BDR_Y && my <= by + SURF_BDR_Y + 24 {
-        bi := studio_row_seg_hit(mx, lx + 60, 114, 3)
+    if my >= by + SURF_BDR_Y && my <= by + SURF_BDR_Y + 26 {
+        bi := seg_group_hit(mx, lx + 60, bw - 60, 3)
         if bi >= 0 {
+            app.push_skin_undo()
             app.cfg.skin_ov.border_contrast = bi
             app.refresh_effective_theme()
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + SURF_GUT_Y && my <= by + SURF_GUT_Y + 24 {
-        gi := studio_row_seg_hit(mx, lx + 60, 114, 3)
+    if my >= by + SURF_GUT_Y && my <= by + SURF_GUT_Y + 26 {
+        gi := seg_group_hit(mx, lx + 60, bw - 60, 3)
         if gi >= 0 {
+            app.push_skin_undo()
             app.cfg.skin_ov.gutter_style = gi
             app.refresh_effective_theme()
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + SURF_SCR_Y && my <= by + SURF_SCR_Y + 24 {
-        si := studio_row_seg_hit(mx, lx + 60, 85, 4)
+    if my >= by + SURF_SCR_Y && my <= by + SURF_SCR_Y + 26 {
+        si := seg_group_hit(mx, lx + 60, bw - 60, 4)
         if si >= 0 {
+            app.push_skin_undo()
             app.cfg.skin_ov.scrollbar_style = si
             app.refresh_effective_theme()
             app.needs_full_redraw = true
         }
         << true
     }
-    if my >= by + SURF_SIDE_Y && my <= by + SURF_SIDE_Y + 24 && mx >= lx + 100 {
-        app.cfg.sidebar_right = mx >= lx + 248
-        app.needs_full_redraw = true
+    if my >= by + SURF_SIDE_Y && my <= by + SURF_SIDE_Y + 26 && mx >= lx + 100 {
+        si := seg_group_hit(mx, lx + 100, bw - 100, 2)
+        if si >= 0 {
+            app.cfg.sidebar_right = si == 1
+            app.needs_full_redraw = true
+        }
         << true
     }
-    if my >= by + SURF_DOCK_Y && my <= by + SURF_DOCK_Y + 24 && mx >= lx + 100 {
-        app.cfg.studio_docked = mx < lx + 248
-        app.needs_full_redraw = true
+    if my >= by + SURF_DOCK_Y && my <= by + SURF_DOCK_Y + 26 && mx >= lx + 100 {
+        di := seg_group_hit(mx, lx + 100, bw - 100, 2)
+        if di >= 0 {
+            app.cfg.studio_docked = di == 0
+            app.needs_full_redraw = true
+        }
         << true
     }
     << true
@@ -369,42 +381,70 @@ pub fn handle_skin_studio_text(app $&ForgeApp, text &string) bool {
     << true
 }
 
-pub fn handle_skin_studio_key(app $&ForgeApp, code int) bool {
+pub fn handle_skin_studio_key(app $&ForgeApp, code int, mods int) bool {
+    has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
     if app.skin_name_focus {
         if code == 27 { app.skin_name_focus = false }
-        else if code == 10 || code == 13 {
+        else if has_cmd && (code == 99 || code == 67) {
+            _ := plat.host_clipboard_set(&app.skin_name_buf)
+        } else if has_cmd && (code == 118 || code == 86) {
+            clip := plat.host_clipboard_get()
+            pasted := clean_single_line_paste(&clip, 40 - app.skin_name_buf.len)
+            if pasted.len > 0 { app.skin_name_buf = app.skin_name_buf + pasted }
+        } else if has_cmd && (code == 8 || code == 127) {
+            app.skin_name_buf = ""
+        } else if code == 10 || code == 13 {
             _ := app.save_current_as_custom_skin()
             app.skin_name_focus = false
         } else if code == 8 || code == 127 {
-            if app.skin_name_buf.len > 0 { app.skin_name_buf = app.skin_name_buf[0 : app.skin_name_buf.len - 1] }
-        } else if code >= 32 && code < 127 {
-            app.skin_name_buf = app.skin_name_buf + fcore.ascii_char(code)
+            app.skin_name_buf = utf8_pop_char(&app.skin_name_buf)
+        } else if !has_cmd && code >= 32 && code < 127 {
+            if app.skin_name_buf.len < 40 { app.skin_name_buf = app.skin_name_buf + fcore.ascii_char(code) }
         }
         app.needs_full_redraw = true
         << true
     }
     if app.skin_bg_focus {
         if code == 27 { app.skin_bg_focus = false }
-        else if code == 10 || code == 13 {
+        else if has_cmd && (code == 99 || code == 67) {
+            _ := plat.host_clipboard_set(&app.skin_bg_buf)
+        } else if has_cmd && (code == 118 || code == 86) {
+            clip := plat.host_clipboard_get()
+            pasted := clean_single_line_paste(&clip, 200 - app.skin_bg_buf.len)
+            if pasted.len > 0 { app.skin_bg_buf = app.skin_bg_buf + pasted }
+        } else if has_cmd && (code == 8 || code == 127) {
+            app.skin_bg_buf = ""
+        } else if code == 10 || code == 13 {
             app.push_skin_undo()
-            if app.skin_bg_buf.len > 0 {
-                app.cfg.skin_ov.bg_image = app.skin_bg_buf + ""
-                app.cfg.skin_ov.bg_style = fcore.BG_IMAGE
-            } else {
-                app.cfg.skin_ov.bg_image = "__NONE__"
-            }
-            app.refresh_effective_theme()
-            app.ensure_bg_image_loaded()
+            app.commit_skin_bg_buf(true)
             app.skin_bg_focus = false
         } else if code == 8 || code == 127 {
-            if app.skin_bg_buf.len > 0 { app.skin_bg_buf = app.skin_bg_buf[0 : app.skin_bg_buf.len - 1] }
-        } else if code >= 32 && code < 127 {
-            app.skin_bg_buf = app.skin_bg_buf + fcore.ascii_char(code)
+            app.skin_bg_buf = utf8_pop_char(&app.skin_bg_buf)
+        } else if !has_cmd && code >= 32 && code < 127 {
+            if app.skin_bg_buf.len < 200 { app.skin_bg_buf = app.skin_bg_buf + fcore.ascii_char(code) }
         }
         app.needs_full_redraw = true
         << true
     }
     if !app.skin_hex_focus { << false }
+    if has_cmd && (code == 99 || code == 67) {
+        _ := plat.host_clipboard_set(&app.skin_hex_buf)
+        << true
+    }
+    if has_cmd && (code == 118 || code == 86) {
+        clip := plat.host_clipboard_get()
+        pasted := clean_single_line_paste(&clip, 7)
+        if pasted.len > 0 {
+            app.skin_hex_buf = ""
+            << handle_skin_studio_text(app, &pasted)
+        }
+        << true
+    }
+    if has_cmd && (code == 8 || code == 127) {
+        app.skin_hex_buf = ""
+        app.needs_full_redraw = true
+        << true
+    }
     if code == 27 || code == 10 || code == 13 {
         $rgb := -1
         if fcore.parse_hex_rgb(&app.skin_hex_buf, $&rgb) {
@@ -417,13 +457,11 @@ pub fn handle_skin_studio_key(app $&ForgeApp, code int) bool {
         << true
     }
     if code == 8 || code == 127 {
-        if app.skin_hex_buf.len > 0 {
-            app.skin_hex_buf = app.skin_hex_buf[0 : app.skin_hex_buf.len - 1]
-        }
+        app.skin_hex_buf = utf8_pop_char(&app.skin_hex_buf)
         app.needs_full_redraw = true
         << true
     }
-    if code >= 32 && code < 127 {
+    if !has_cmd && code >= 32 && code < 127 {
         s := fcore.ascii_char(code)
         << handle_skin_studio_text(app, &s)
     }

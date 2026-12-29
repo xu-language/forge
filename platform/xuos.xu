@@ -107,6 +107,19 @@ pub fn host_desktop_toggle_maximize(h $&HostDesktopWindow) bool {
     << false
 }
 
+pub fn host_desktop_set_titlebar_drag(h $&HostDesktopWindow, allow_drag bool) {
+    _ := h
+    _ := allow_drag
+}
+
+pub fn host_desktop_set_ime_rect(h $&HostDesktopWindow, x int, y int, w int, h_px int) {
+    _ := h
+    _ := x
+    _ := y
+    _ := w
+    _ := h_px
+}
+
 pub fn host_desktop_set_cursor(h $&HostDesktopWindow, shape int) {
     _ := h
     _ := fb_native_set_cursor(shape)

@@ -1,0 +1,438 @@
+@forge/core
+
+pub const ENC_UTF8 = 0
+pub const ENC_UTF8_BOM = 1
+pub const ENC_UTF16_LE = 2
+pub const ENC_UTF16_BE = 3
+pub const ENC_GBK = 4
+pub const ENC_WIN1252 = 5
+pub const ENC_LATIN1 = 6
+pub const ENC_COUNT = 7
+
+pub const GBK_TABLE_BYTES = 47880
+
+pub fn encoding_name(enc int) string {
+    if enc == ENC_UTF8_BOM { << "UTF-8 BOM" }
+    if enc == ENC_UTF16_LE { << "UTF-16 LE" }
+    if enc == ENC_UTF16_BE { << "UTF-16 BE" }
+    if enc == ENC_GBK { << "GBK" }
+    if enc == ENC_WIN1252 { << "Win-1252" }
+    if enc == ENC_LATIN1 { << "Latin-1" }
+    << "UTF-8"
+}
+
+pub fn encoding_id(enc int) string {
+    if enc == ENC_UTF8_BOM { << "utf8-bom" }
+    if enc == ENC_UTF16_LE { << "utf16le" }
+    if enc == ENC_UTF16_BE { << "utf16be" }
+    if enc == ENC_GBK { << "gbk" }
+    if enc == ENC_WIN1252 { << "win1252" }
+    if enc == ENC_LATIN1 { << "latin1" }
+    << "utf8"
+}
+
+pub fn parse_encoding_name(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "utf8" || low == "utf-8" { << ENC_UTF8 }
+    if low == "utf8-bom" || low == "utf-8-bom" || low == "utf-8 bom" || low == "utf8bom" { << ENC_UTF8_BOM }
+    if low == "utf16le" || low == "utf-16le" || low == "utf-16 le" { << ENC_UTF16_LE }
+    if low == "utf16be" || low == "utf-16be" || low == "utf-16 be" { << ENC_UTF16_BE }
+    if low == "gbk" || low == "gb2312" || low == "gb18030" || low == "cp936" { << ENC_GBK }
+    if low == "win1252" || low == "win-1252" || low == "windows-1252" || low == "cp1252" { << ENC_WIN1252 }
+    if low == "latin1" || low == "latin-1" || low == "iso-8859-1" || low == "iso8859-1" { << ENC_LATIN1 }
+    << -1
+}
+
+// Strict UTF-8 validator with 16-byte u8x16 SIMD ASCII fast-skip.
+pub fn is_valid_utf8(raw &string) bool {
+    n := raw.len
+    $i := 0
+    while i < n {
+        if n - i >= 16 {
+            unsafe {
+                base_u := usize(*(raw as *raw u64))
+                if base_u != usize(0) {
+                    ptr := base_u as *raw u8
+                    vm := u8x16.splat(u8(0x80))
+                    while i + 16 <= n {
+                        v := u8x16.load_ptr(ptr, i)
+                        h64 := (v & vm).as_i64x2()
+                        if (h64.extract(0) | h64.extract(1)) != i64(0) { <- }
+                        i += 16
+                    }
+                }
+            }
+            if i >= n { << true }
+        }
+        b0 := (*raw)[i] & 255
+        if b0 < 0x80 {
+            i += 1
+            ->
+        }
+        if b0 < 0xC2 || b0 > 0xF4 { << false }
+        if b0 < 0xE0 {
+            if i + 1 >= n { << false }
+            if (((*raw)[i + 1] & 0xC0)) != 0x80 { << false }
+            i += 2
+            ->
+        }
+        if b0 < 0xF0 {
+            if i + 2 >= n { << false }
+            b1 := (*raw)[i + 1] & 255
+            b2 := (*raw)[i + 2] & 255
+            if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 { << false }
+            if (b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 >= 0xA0) { << false }
+            i += 3
+            ->
+        }
+        if i + 3 >= n { << false }
+        b1 := (*raw)[i + 1] & 255
+        b2 := (*raw)[i + 2] & 255
+        b3 := (*raw)[i + 3] & 255
+        if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 { << false }
+        if (b0 == 0xF0 && b1 < 0x90) || (b0 == 0xF4 && b1 >= 0x90) { << false }
+        i += 4
+    }
+    << true
+}
+
+fn win1252_c1_to_cp(b int) int {
+    if b == 0x80 { << 0x20AC }
+    if b == 0x82 { << 0x201A }
+    if b == 0x83 { << 0x0192 }
+    if b == 0x84 { << 0x201E }
+    if b == 0x85 { << 0x2026 }
+    if b == 0x86 { << 0x2020 }
+    if b == 0x87 { << 0x2021 }
+    if b == 0x88 { << 0x02C6 }
+    if b == 0x89 { << 0x2030 }
+    if b == 0x8A { << 0x0160 }
+    if b == 0x8B { << 0x2039 }
+    if b == 0x8C { << 0x0152 }
+    if b == 0x8E { << 0x017D }
+    if b == 0x91 { << 0x2018 }
+    if b == 0x92 { << 0x2019 }
+    if b == 0x93 { << 0x201C }
+    if b == 0x94 { << 0x201D }
+    if b == 0x95 { << 0x2022 }
+    if b == 0x96 { << 0x2013 }
+    if b == 0x97 { << 0x2014 }
+    if b == 0x98 { << 0x02DC }
+    if b == 0x99 { << 0x2122 }
+    if b == 0x9A { << 0x0161 }
+    if b == 0x9B { << 0x203A }
+    if b == 0x9C { << 0x0153 }
+    if b == 0x9E { << 0x017E }
+    if b == 0x9F { << 0x0178 }
+    << b
+}
+
+fn cp_to_win1252_byte(cp int) int {
+    if cp >= 0 && cp < 0x80 { << cp }
+    if cp >= 0xA0 && cp <= 0xFF { << cp }
+    if cp == 0x20AC { << 0x80 }
+    if cp == 0x201A { << 0x82 }
+    if cp == 0x0192 { << 0x83 }
+    if cp == 0x201E { << 0x84 }
+    if cp == 0x2026 { << 0x85 }
+    if cp == 0x2020 { << 0x86 }
+    if cp == 0x2021 { << 0x87 }
+    if cp == 0x02C6 { << 0x88 }
+    if cp == 0x2030 { << 0x89 }
+    if cp == 0x0160 { << 0x8A }
+    if cp == 0x2039 { << 0x8B }
+    if cp == 0x0152 { << 0x8C }
+    if cp == 0x017D { << 0x8E }
+    if cp == 0x2018 { << 0x91 }
+    if cp == 0x2019 { << 0x92 }
+    if cp == 0x201C { << 0x93 }
+    if cp == 0x201D { << 0x94 }
+    if cp == 0x2022 { << 0x95 }
+    if cp == 0x2013 { << 0x96 }
+    if cp == 0x2014 { << 0x97 }
+    if cp == 0x02DC { << 0x98 }
+    if cp == 0x2122 { << 0x99 }
+    if cp == 0x0161 { << 0x9A }
+    if cp == 0x203A { << 0x9B }
+    if cp == 0x0153 { << 0x9C }
+    if cp == 0x017E { << 0x9E }
+    if cp == 0x0178 { << 0x9F }
+    << -1
+}
+
+pub fn detect_encoding(raw &string, has_gbk_table bool) int {
+    n := raw.len
+    if n == 0 { << ENC_UTF8 }
+    if n >= 3 && ((*raw)[0] & 255) == 0xEF && ((*raw)[1] & 255) == 0xBB && ((*raw)[2] & 255) == 0xBF {
+        << ENC_UTF8_BOM
+    }
+    if n >= 2 {
+        b0 := (*raw)[0] & 255
+        b1 := (*raw)[1] & 255
+        if b0 == 0xFF && b1 == 0xFE { << ENC_UTF16_LE }
+        if b0 == 0xFE && b1 == 0xFF { << ENC_UTF16_BE }
+    }
+    if n >= 8 && (n % 2) == 0 {
+        lim := min_i(n, 256)
+        $even_nul := 0
+        $odd_nul := 0
+        $i := 0
+        while i < lim {
+            if ((*raw)[i] & 255) == 0 { even_nul += 1 }
+            if i + 1 < lim && ((*raw)[i + 1] & 255) == 0 { odd_nul += 1 }
+            i += 2
+        }
+        tot_nul := even_nul + odd_nul
+        if tot_nul >= 4 {
+            if odd_nul * 4 >= tot_nul * 3 { << ENC_UTF16_LE }
+            if even_nul * 4 >= tot_nul * 3 { << ENC_UTF16_BE }
+        }
+    }
+    if is_valid_utf8(raw) { << ENC_UTF8 }
+    if has_gbk_table {
+        lim := min_i(n, 4096)
+        $i := 0
+        $gbk_pairs := 0
+        $bad_bytes := 0
+        while i < lim {
+            b := (*raw)[i] & 255
+            if b < 0x80 {
+                i += 1
+            } else if b >= 0x81 && b <= 0xFE && i + 1 < lim {
+                t := (*raw)[i + 1] & 255
+                if t >= 0x40 && t <= 0xFE && t != 0x7F {
+                    gbk_pairs += 1
+                    i += 2
+                } else {
+                    bad_bytes += 1
+                    i += 1
+                }
+            } else {
+                bad_bytes += 1
+                i += 1
+            }
+        }
+        if gbk_pairs > 0 && bad_bytes * 10 <= gbk_pairs { << ENC_GBK }
+    }
+    << ENC_WIN1252
+}
+
+fn decode_utf8_safe(raw &string, start int) string {
+    $out := ""
+    $i := start
+    while i < raw.len {
+        $step := 1
+        cp := utf8_decode_at(raw, i, $&step)
+        if step <= 0 { <- }
+        append_utf8_cp($&out, cp)
+        i += step
+    }
+    << out
+}
+
+fn decode_utf16_bytes(raw &string, le bool) string {
+    $start := 0
+    if raw.len >= 2 {
+        b0 := (*raw)[0] & 255
+        b1 := (*raw)[1] & 255
+        if (le && b0 == 0xFF && b1 == 0xFE) || (!le && b0 == 0xFE && b1 == 0xFF) {
+            start = 2
+        }
+    }
+    $out := ""
+    $i := start
+    while i + 1 < raw.len {
+        b0 := (*raw)[i] & 255
+        b1 := (*raw)[i + 1] & 255
+        u := sel_i(le, b0 | (b1 << 8), (b0 << 8) | b1)
+        i += 2
+        if u >= 0xD800 && u <= 0xDBFF {
+            if i + 1 < raw.len {
+                l0 := (*raw)[i] & 255
+                l1 := (*raw)[i + 1] & 255
+                u2 := sel_i(le, l0 | (l1 << 8), (l0 << 8) | l1)
+                if u2 >= 0xDC00 && u2 <= 0xDFFF {
+                    i += 2
+                    cp := 0x10000 + ((u - 0xD800) << 10) + (u2 - 0xDC00)
+                    append_utf8_cp($&out, cp)
+                } else {
+                    append_utf8_cp($&out, UNICODE_REPLACEMENT)
+                }
+            } else {
+                append_utf8_cp($&out, UNICODE_REPLACEMENT)
+            }
+        } else if u >= 0xDC00 && u <= 0xDFFF {
+            append_utf8_cp($&out, UNICODE_REPLACEMENT)
+        } else {
+            append_utf8_cp($&out, u)
+        }
+    }
+    if i < raw.len {
+        append_utf8_cp($&out, UNICODE_REPLACEMENT)
+    }
+    << out
+}
+
+pub fn decode_bytes_to_utf8(raw &string, enc int, gbk_tbl &string) string {
+    if enc == ENC_UTF8 {
+        if is_valid_utf8(raw) { << *raw + "" }
+        << decode_utf8_safe(raw, 0)
+    }
+    if enc == ENC_UTF8_BOM {
+        $start := 0
+        if raw.len >= 3 && ((*raw)[0] & 255) == 0xEF && ((*raw)[1] & 255) == 0xBB && ((*raw)[2] & 255) == 0xBF {
+            start = 3
+        }
+        if start == 0 && is_valid_utf8(raw) { << *raw + "" }
+        if start == 3 {
+            sub := (*raw)[3 : raw.len]
+            if is_valid_utf8(&sub) { << sub }
+        }
+        << decode_utf8_safe(raw, start)
+    }
+    if enc == ENC_UTF16_LE { << decode_utf16_bytes(raw, true) }
+    if enc == ENC_UTF16_BE { << decode_utf16_bytes(raw, false) }
+    $out := ""
+    if enc == ENC_GBK {
+        $i := 0
+        while i < raw.len {
+            b := (*raw)[i] & 255
+            if b < 0x80 {
+                out.push_byte(b)
+                i += 1
+            } else if b == 0x80 {
+                append_utf8_cp($&out, 0x20AC)
+                i += 1
+            } else if b >= 0x81 && b <= 0xFE && i + 1 < raw.len {
+                t := (*raw)[i + 1] & 255
+                if t >= 0x40 && t <= 0xFE && t != 0x7F {
+                    ti := t - 0x40 - sel_i(t > 0x7F, 1, 0)
+                    off := ((b - 0x81) * 190 + ti) * 2
+                    $cp := 0
+                    if off >= 0 && off + 1 < gbk_tbl.len {
+                        cp = ((*gbk_tbl)[off] & 255) | (((*gbk_tbl)[off + 1] & 255) << 8)
+                    }
+                    if cp > 0 { append_utf8_cp($&out, cp) }
+                    else { append_utf8_cp($&out, UNICODE_REPLACEMENT) }
+                    i += 2
+                } else {
+                    append_utf8_cp($&out, UNICODE_REPLACEMENT)
+                    i += 1
+                }
+            } else {
+                append_utf8_cp($&out, UNICODE_REPLACEMENT)
+                i += 1
+            }
+        }
+        << out
+    }
+    if enc == ENC_WIN1252 {
+        for i in 0:raw.len {
+            b := (*raw)[i] & 255
+            if b < 0x80 { out.push_byte(b) }
+            else if b < 0xA0 { append_utf8_cp($&out, win1252_c1_to_cp(b)) }
+            else { append_utf8_cp($&out, b) }
+        }
+        << out
+    }
+    for i in 0:raw.len {
+        b := (*raw)[i] & 255
+        if b < 0x80 { out.push_byte(b) }
+        else { append_utf8_cp($&out, b) }
+    }
+    << out
+}
+
+fn push_u16(out $&string, u int, le bool) {
+    if le {
+        out.push_byte(u & 255)
+        out.push_byte((u >> 8) & 255)
+    } else {
+        out.push_byte((u >> 8) & 255)
+        out.push_byte(u & 255)
+    }
+}
+
+pub fn encode_utf8_to_bytes(utf8_s &string, enc int, gbk_tbl &string) string {
+    if enc == ENC_UTF8 { << *utf8_s + "" }
+    if enc == ENC_UTF8_BOM {
+        $out := ""
+        out.push_byte(0xEF)
+        out.push_byte(0xBB)
+        out.push_byte(0xBF)
+        out.push_str(*utf8_s + "")
+        << out
+    }
+    if enc == ENC_UTF16_LE || enc == ENC_UTF16_BE {
+        le := enc == ENC_UTF16_LE
+        $out := ""
+        push_u16($&out, 0xFEFF, le)
+        $i := 0
+        while i < utf8_s.len {
+            $step := 1
+            cp := utf8_decode_at(utf8_s, i, $&step)
+            if step <= 0 { <- }
+            if cp <= 0xFFFF {
+                push_u16($&out, cp, le)
+            } else {
+                v := cp - 0x10000
+                push_u16($&out, 0xD800 + ((v >> 10) & 0x3FF), le)
+                push_u16($&out, 0xDC00 + (v & 0x3FF), le)
+            }
+            i += step
+        }
+        << out
+    }
+    if enc == ENC_GBK {
+        $rev := []int{}
+        rev.resize_zero(65536)
+        if gbk_tbl.len >= GBK_TABLE_BYTES {
+            for li in 0:126 {
+                lead := 0x81 + li
+                for ti in 0:190 {
+                    trail := 0x40 + ti + sel_i(ti >= 0x3F, 1, 0)
+                    off := (li * 190 + ti) * 2
+                    cp := ((*gbk_tbl)[off] & 255) | (((*gbk_tbl)[off + 1] & 255) << 8)
+                    if cp > 0 && cp < 65536 && rev[cp] == 0 {
+                        rev[cp] = (lead << 8) | trail
+                    }
+                }
+            }
+        }
+        $out := ""
+        $i := 0
+        while i < utf8_s.len {
+            $step := 1
+            cp := utf8_decode_at(utf8_s, i, $&step)
+            if step <= 0 { <- }
+            if cp < 0x80 {
+                out.push_byte(cp)
+            } else if cp == 0x20AC {
+                out.push_byte(0x80)
+            } else if cp < 65536 && rev[cp] != 0 {
+                pair := rev[cp]
+                out.push_byte((pair >> 8) & 255)
+                out.push_byte(pair & 255)
+            } else {
+                out.push_byte(0x3F)
+            }
+            i += step
+        }
+        << out
+    }
+    $out := ""
+    $i := 0
+    while i < utf8_s.len {
+        $step := 1
+        cp := utf8_decode_at(utf8_s, i, $&step)
+        if step <= 0 { <- }
+        if enc == ENC_WIN1252 {
+            b := cp_to_win1252_byte(cp)
+            out.push_byte(sel_i(b >= 0, b, 0x3F))
+        } else {
+            out.push_byte(sel_i(cp >= 0 && cp <= 0xFF, cp, 0x3F))
+        }
+        i += step
+    }
+    << out
+}

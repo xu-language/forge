@@ -8,7 +8,8 @@ pub fn platform_load_bg_image(path &string) BgImage {
     if path.len == 0 {
         << bg_image_empty()
     }
-    raw := try_read(*path + "", "")
+    ep := platform_expand_path(path)
+    raw := try_read(ep, "")
     if raw.len < 24 {
         << bg_image_empty()
     }

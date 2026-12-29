@@ -20,7 +20,10 @@ pub struct EditorPane {
     pub active_match int
     pub lex_states []int
     pub cache_version int
-    pub dragging_sel bool
+    pub drag_mode int
+    pub sb_drag_off_y int
+    pub gutter_anchor_row int
+    pub sb_hovered bool
     pub last_click_row int
     pub last_click_col int
     pub last_click_tick int
@@ -40,7 +43,10 @@ pub fn editor_pane_new(doc ftext.TextDocument) EditorPane {
         active_match: -1,
         lex_states: []int{},
         cache_version: -1,
-        dragging_sel: false,
+        drag_mode: 0,
+        sb_drag_off_y: 0,
+        gutter_anchor_row: 0,
+        sb_hovered: false,
         last_click_row: -1,
         last_click_col: -1,
         last_click_tick: -100,
@@ -64,12 +70,12 @@ pub fn editor_pane_clone(src &EditorPane) EditorPane {
     $undos := []ftext.EditOp{}
     for i in 0:src.doc.history.undo_stack.len {
         u := &src.doc.history.undo_stack[i]
-        undos.push(ftext.EditOp{offset: u.offset, deleted: u.deleted + "", inserted: u.inserted + "", before_anchor: u.before_anchor, before_head: u.before_head, after_anchor: u.after_anchor, after_head: u.after_head, group_kind: u.group_kind})
+        undos.push(ftext.EditOp{op_id: u.op_id, offset: u.offset, deleted: u.deleted + "", inserted: u.inserted + "", before_anchor: u.before_anchor, before_head: u.before_head, after_anchor: u.after_anchor, after_head: u.after_head, group_kind: u.group_kind})
     }
     $redos := []ftext.EditOp{}
     for i in 0:src.doc.history.redo_stack.len {
         r := &src.doc.history.redo_stack[i]
-        redos.push(ftext.EditOp{offset: r.offset, deleted: r.deleted + "", inserted: r.inserted + "", before_anchor: r.before_anchor, before_head: r.before_head, after_anchor: r.after_anchor, after_head: r.after_head, group_kind: r.group_kind})
+        redos.push(ftext.EditOp{op_id: r.op_id, offset: r.offset, deleted: r.deleted + "", inserted: r.inserted + "", before_anchor: r.before_anchor, before_head: r.before_head, after_anchor: r.after_anchor, after_head: r.after_head, group_kind: r.group_kind})
     }
     $diags := []ftools.Diagnostic{}
     for i in 0:src.diags.len {
@@ -81,19 +87,24 @@ pub fn editor_pane_clone(src &EditorPane) EditorPane {
         m := src.search_matches[i]
         matches.push(fsrch.SearchMatch{line: m.line, start_col: m.start_col, end_col: m.end_col, byte_start: m.byte_start, byte_end: m.byte_end})
     }
+    $chk := []int{}
+    for i in 0:src.doc.table.orig_lf_chk.len { chk.push(src.doc.table.orig_lf_chk[i]) }
     $lxs := []int{}
     for i in 0:src.lex_states.len { lxs.push(src.lex_states[i]) }
     doc := ftext.TextDocument{
         path: src.doc.path + "",
         title: src.doc.title + "",
         lang_id: src.doc.lang_id,
+        encoding: src.doc.encoding,
         crlf: src.doc.crlf,
+        is_untitled: src.doc.is_untitled,
         read_only: src.doc.read_only,
         dirty: src.doc.dirty,
         version: src.doc.version,
         saved_version: src.doc.saved_version,
-        table: ftext.PieceTable{orig_buf: src.doc.table.orig_buf + "", add_buf: src.doc.table.add_buf + "", pieces: pieces, total_len: src.doc.table.total_len, total_lines: src.doc.table.total_lines},
-        history: ftext.EditHistory{undo_stack: undos, redo_stack: redos, max_ops: src.doc.history.max_ops},
+        saved_op_id: src.doc.saved_op_id,
+        table: ftext.PieceTable{orig_buf: src.doc.table.orig_buf + "", add_buf: src.doc.table.add_buf + "", pieces: pieces, orig_lf_chk: chk, total_len: src.doc.table.total_len, total_lines: src.doc.table.total_lines},
+        history: ftext.EditHistory{undo_stack: undos, redo_stack: redos, max_ops: src.doc.history.max_ops, next_op_id: src.doc.history.next_op_id},
         cursors: cursors
     }
     << EditorPane{
@@ -108,7 +119,10 @@ pub fn editor_pane_clone(src &EditorPane) EditorPane {
         active_match: src.active_match,
         lex_states: lxs,
         cache_version: src.cache_version,
-        dragging_sel: false,
+        drag_mode: 0,
+        sb_drag_off_y: 0,
+        gutter_anchor_row: 0,
+        sb_hovered: false,
         last_click_row: src.last_click_row,
         last_click_col: src.last_click_col,
         last_click_tick: src.last_click_tick,
@@ -118,11 +132,15 @@ pub fn editor_pane_clone(src &EditorPane) EditorPane {
 
 pub fn editor_pane_open_file(path string) EditorPane {
     sentinel := "__FORGE_MISSING__"
-    $body := plat.try_read(path + "", sentinel + "")
-    $is_missing := body == sentinel
-    if is_missing {
-        if fcore.ends_with(&path, ".xu") { body = ftext.default_hello_xu() }
-        else { body = "" }
+    raw := plat.try_read(path + "", sentinel + "")
+    is_missing := raw == sentinel
+    $body := ""
+    $enc := fcore.ENC_UTF8
+    if !is_missing {
+        enc = fcore.detect_encoding(&raw, true)
+        $gbk_tbl := ""
+        if enc == fcore.ENC_GBK { gbk_tbl = plat.platform_read_asset_bytes("gbk_u16.bin") }
+        body = fcore.decode_bytes_to_utf8(&raw, enc, &gbk_tbl)
     }
     $first_line := ""
     nl := fcore.index_of_byte(&body, 10, 0)
@@ -130,8 +148,27 @@ pub fn editor_pane_open_file(path string) EditorPane {
     else if body.len > 0 { first_line = body + "" }
     lang := fsyn.detect_language_with_head(&path, &first_line)
     $doc := ftext.doc_from_string(path, &body, lang)
-    if is_missing && body.len > 0 { doc.dirty = false }
+    doc.encoding = enc
     << editor_pane_new(doc)
+}
+
+pub fn (p $&EditorPane) reopen_with_encoding(enc int) bool {
+    sentinel := "__FORGE_MISSING__"
+    raw := plat.try_read(p.doc.path + "", sentinel + "")
+    if raw == sentinel { << false }
+    $gbk_tbl := ""
+    if enc == fcore.ENC_GBK { gbk_tbl = plat.platform_read_asset_bytes("gbk_u16.bin") }
+    decoded := fcore.decode_bytes_to_utf8(&raw, enc, &gbk_tbl)
+    $doc := ftext.doc_from_string(p.doc.path + "", &decoded, p.doc.lang_id)
+    doc.encoding = enc
+    doc.read_only = p.doc.read_only
+    doc.is_untitled = false
+    p.doc = doc
+    p.scroll_y = 0
+    p.scroll_x = 0
+    p.cache_version = -1
+    p.refresh_analysis()
+    << true
 }
 
 pub fn (p $&EditorPane) set_language(lang_id int) {
@@ -141,18 +178,36 @@ pub fn (p $&EditorPane) set_language(lang_id int) {
 }
 
 pub fn (p $&EditorPane) rebuild_block_cmt_cache() {
-    if p.cache_version == p.doc.version && p.lex_states.len == p.doc.line_count() { << }
+    if p.cache_version == p.doc.version { << }
     p.cache_version = p.doc.version
+    lid := p.doc.lang_id
+    if !fsyn.language_tracks_multiline(lid) {
+        p.lex_states = []int{}
+        <<
+    }
     lc := p.doc.line_count()
+    lim := fcore.min_i(lc, 4096)
+    $end_s := 0
+    $end_e := 0
+    p.doc.table.line_bounds(fcore.max_i(0, lim - 1), $&end_s, $&end_e)
+    prefix := p.doc.table.slice(0, end_e)
     $states := []int{}
     $st := fsyn.LEX_NORMAL
-    lid := p.doc.lang_id
-    track := fsyn.language_tracks_multiline(lid)
-    for r in 0:lc {
+    $pos := 0
+    $r := 0
+    while r < lim {
         states.push(st)
-        if track && r < 4096 {
-            ln := p.doc.line_text(r)
-            _ := fsyn.lex_line_state(lid, &ln, $&st)
+        $nl := fcore.index_of_byte(&prefix, 10, pos)
+        if nl < 0 { nl = prefix.len }
+        ln := prefix[pos:nl]
+        _ := fsyn.lex_line_state(lid, &ln, $&st)
+        pos = fcore.min_i(prefix.len, nl + 1)
+        r += 1
+    }
+    if st != fsyn.LEX_NORMAL {
+        while r < lc {
+            states.push(st)
+            r += 1
         }
     }
     p.lex_states = states
@@ -193,6 +248,40 @@ pub fn (p $&EditorPane) ensure_scroll_visible(cfg &fcore.ForgeConfig, fonts &fre
     $row := 0
     $col := 0
     p.doc.primary_line_col($&row, $&col)
+    if cfg.word_wrap {
+        p.scroll_x = 0
+        if row < p.scroll_y {
+            p.scroll_y = fcore.max_i(0, row)
+        } else {
+            tab_sz := fcore.clamp_i(cfg.tab_size, 1, 16)
+            wrap_cols := frend.wrap_col_limit_for_sb(&p.viewport, cfg, true, lc, cw)
+            while p.scroll_y < row {
+                $total_v := 0
+                $li := p.scroll_y
+                while li <= row {
+                    ln_i := p.doc.line_text(li)
+                    segs_i := frend.compute_line_wrap_segs(&ln_i, tab_sz, wrap_cols)
+                    if li < row {
+                        total_v += segs_i.len
+                    } else {
+                        $found_si := segs_i.len - 1
+                        for si in 0:segs_i.len {
+                            if col >= segs_i[si].byte_start && (col < segs_i[si].byte_end || si == segs_i.len - 1) {
+                                found_si = si
+                                <-
+                            }
+                        }
+                        total_v += found_si + 1
+                    }
+                    li += 1
+                }
+                if total_v <= max_vis { <- }
+                p.scroll_y += 1
+            }
+        }
+        p.scroll_y = fcore.clamp_i(p.scroll_y, 0, fcore.max_i(0, lc - 1))
+        <<
+    }
     if row < p.scroll_y { p.scroll_y = row }
     else if row >= p.scroll_y + max_vis { p.scroll_y = row - max_vis + 1 }
     max_sy := fcore.max_i(0, lc - 1)
@@ -239,7 +328,8 @@ pub fn (p $&EditorPane) render(
         &p.diags,
         cursor_on,
         &p.lex_states,
-        bg_img
+        bg_img,
+        p.sb_hovered || p.drag_mode == 2
     )
 }
 

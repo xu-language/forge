@@ -33,35 +33,87 @@ fn is_whole_word_match(hay &string, pos int, mlen int) bool {
 
 pub fn find_all_matches(doc &ftext.TextDocument, query &string, opts &SearchOptions) []SearchMatch {
     $out := []SearchMatch{}
-    if query.len == 0 { << out }
+    if query.len == 0 || fcore.index_of_byte(query, 10, 0) >= 0 { << out }
+    raw := doc.table.slice(0, doc.table.total_len)
+    if raw.len < query.len { << out }
+    nlen := query.len
     needle := fcore.sel_s(opts.case_sensitive, *query + "", fcore.to_lower_ascii(query))
-    lc := doc.table.line_count()
-    $row_start := 0
-    for r in 0:lc {
-        $ls := 0
-        $le := 0
-        doc.table.line_bounds(r, $&ls, $&le)
-        ln := doc.table.slice(ls, le)
-        hay := fcore.sel_s(opts.case_sensitive, ln + "", fcore.to_lower_ascii(&ln))
+
+    // Fast path: single-pass SIMD scan across the whole buffer for case-sensitive queries.
+    if opts.case_sensitive {
         $pos := 0
-        while pos + needle.len <= hay.len {
-            hit := fcore.index_of(&hay, needle + "", pos)
+        $row := 0
+        $line_start := 0
+        $scan_lf := 0
+        while pos + nlen <= raw.len {
+            hit := fcore.index_of(&raw, needle + "", pos)
             if hit < 0 { <- }
-            if !opts.whole_word || is_whole_word_match(&ln, hit, needle.len) {
+            while scan_lf < hit {
+                nl := fcore.index_of_byte(&raw, 10, scan_lf)
+                if nl < 0 || nl >= hit { <- }
+                row += 1
+                line_start = nl + 1
+                scan_lf = nl + 1
+            }
+            if !opts.whole_word || is_whole_word_match(&raw, hit, nlen) {
                 out.push(SearchMatch{
-                    line: r,
-                    start_col: hit,
-                    end_col: hit + needle.len,
-                    byte_start: ls + hit,
-                    byte_end: ls + hit + needle.len
+                    line: row,
+                    start_col: hit - line_start,
+                    end_col: hit - line_start + nlen,
+                    byte_start: hit,
+                    byte_end: hit + nlen
                 })
                 if out.len >= 4096 { << out }
             }
-            pos = hit + fcore.max_i(1, needle.len)
+            pos = hit + fcore.max_i(1, nlen)
         }
-        row_start = le + 1
+        << out
     }
-    _ := row_start
+
+    // Case-insensitive single-pass scan with monotone SIMD first-byte prefilter cursors.
+    b0_lo := needle[0] & 255
+    $b0_hi := b0_lo
+    if b0_lo >= 97 && b0_lo <= 122 { b0_hi = b0_lo - 32 }
+    $next_lo := fcore.index_of_byte(&raw, b0_lo, 0)
+    $next_hi := -1
+    if b0_hi != b0_lo { next_hi = fcore.index_of_byte(&raw, b0_hi, 0) }
+
+    $ls := 0
+    $row := 0
+    while ls <= raw.len {
+        if next_lo < 0 && next_hi < 0 { <- }
+        $nl := fcore.index_of_byte(&raw, 10, ls)
+        is_last := nl < 0
+        if is_last { nl = raw.len }
+        if nl - ls >= nlen {
+            if next_lo >= 0 && next_lo < ls { next_lo = fcore.index_of_byte(&raw, b0_lo, ls) }
+            if b0_hi != b0_lo && next_hi >= 0 && next_hi < ls { next_hi = fcore.index_of_byte(&raw, b0_hi, ls) }
+            has_cand := (next_lo >= ls && next_lo + nlen <= nl) || (b0_hi != b0_lo && next_hi >= ls && next_hi + nlen <= nl)
+            if has_cand {
+                ln := raw[ls:nl]
+                hay := fcore.to_lower_ascii(&ln)
+                $pos := 0
+                while pos + nlen <= hay.len {
+                    hit := fcore.index_of(&hay, needle + "", pos)
+                    if hit < 0 { <- }
+                    if !opts.whole_word || is_whole_word_match(&ln, hit, nlen) {
+                        out.push(SearchMatch{
+                            line: row,
+                            start_col: hit,
+                            end_col: hit + nlen,
+                            byte_start: ls + hit,
+                            byte_end: ls + hit + nlen
+                        })
+                        if out.len >= 4096 { << out }
+                    }
+                    pos = hit + fcore.max_i(1, nlen)
+                }
+            }
+        }
+        if is_last { <- }
+        ls = nl + 1
+        row += 1
+    }
     << out
 }
 

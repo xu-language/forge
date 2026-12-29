@@ -1,10 +1,13 @@
 @main
 
 fcore #forge/core
+plat #forge/platform
 ftext #forge/text
 fsyn #forge/syntax
 fsrch #forge/search
 ftools #forge/tools
+frend #forge/render
+fedit #forge/editor
 
 struct Suite {
     passed int
@@ -370,6 +373,236 @@ fn test_refactored_invariants(s $&Suite) {
     s.check(cfg.custom_accent == -1 && fcore.skin_overrides_get_slot(&cfg.skin_ov, fcore.SKIN_SLOT_ACCENT) == -1, "config_clear_color_overrides resets legacy field")
 }
 
+fn test_editor_interactions(s $&Suite) {
+    $cfg := fcore.config_default()
+    th := fcore.resolve_effective_theme(&cfg)
+    fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, false)
+    $body := ""
+    for i in 0:120 { body = body + "line_" + str(i) + "_padding_for_hscroll_test\n" }
+    doc := ftext.doc_from_string("scroll.xu", &body, fsyn.LANG_XU)
+    $pane := fedit.editor_pane_new(doc)
+    pane.viewport = frend.EditorViewport{x: 0, y: 0, w: 720, h: 300, pad_x: 14, pad_y: 8, focused: true}
+    ch := fcore.max_i(12, fonts.cell_h)
+    lc := pane.doc.line_count()
+
+    // Gutter line click & drag selection across lines 1..3
+    s.check(pane.handle_pointer_down(12, 8 + ch * 1 + 2, 0, 1, &cfg, &th, &fonts), "gutter click handled")
+    s.check(pane.drag_mode == 4 && pane.doc.selected_text() == "line_1_padding_for_hscroll_test\n", "gutter click selects line 1")
+    s.check(pane.handle_pointer_move(12, 8 + ch * 3 + 2, &cfg, &th, &fonts), "gutter drag handled")
+    s.check(fcore.index_of(&pane.doc.selected_text(), "line_3_padding_for_hscroll_test", 0) >= 0, "gutter drag extends to line 3")
+    pane.handle_pointer_up()
+
+    // Vertical scrollbar drag
+    $sb_x := 0
+    $ty := 0
+    $th_px := 0
+    s.check(frend.scrollbar_thumb_metrics(&pane.viewport, &cfg, &th, lc, ch, pane.scroll_y, $&sb_x, $&ty, $&th_px), "scrollbar thumb metrics active")
+    s.check(pane.handle_pointer_down(sb_x + 4, ty + 4, 0, 10, &cfg, &th, &fonts) && pane.drag_mode == 2, "scrollbar down enters drag mode 2")
+    s.check(pane.handle_pointer_move(sb_x + 4, 220, &cfg, &th, &fonts) && pane.scroll_y > 10, "scrollbar drag scrolls down")
+    pane.handle_pointer_up()
+
+    // Minimap continuous scrub drag
+    mm_w := frend.minimap_width(&cfg, pane.viewport.w)
+    s.check(mm_w > 0 && pane.handle_pointer_down(pane.viewport.w - 10, 40, 0, 20, &cfg, &th, &fonts) && pane.drag_mode == 3, "minimap down enters drag mode 3")
+    s.check(pane.handle_pointer_move(pane.viewport.w - 10, 260, &cfg, &th, &fonts) && pane.scroll_y > 50, "minimap drag scrubs continuously")
+    pane.handle_pointer_up()
+
+    // Alt+Click multi-cursor add & toggle remove
+    pane.scroll_y = 0
+    pane.doc.cursors = [ftext.Cursor{anchor: 0, head: 0, desired_vcol: -1}]
+    s.check(pane.handle_pointer_down(140, 8 + ch * 2 + 2, fcore.MOD_ALT, 30, &cfg, &th, &fonts) && pane.doc.cursors.len == 2, "Alt+Click adds second cursor")
+    s.check(pane.handle_pointer_down(140, 8 + ch * 2 + 2, fcore.MOD_ALT, 40, &cfg, &th, &fonts) && pane.doc.cursors.len == 1, "Alt+Click on existing cursor removes it")
+
+    // Horizontal wheel scroll
+    s.check(pane.handle_hwheel(-3, &fonts) && pane.scroll_x > 0, "handle_hwheel scrolls right")
+    s.check(pane.handle_hwheel(10, &fonts) && pane.scroll_x == 0, "handle_hwheel clamps at 0")
+}
+
+fn test_size_and_encodings(s $&Suite) {
+    s.check(fcore.format_file_size(0) == "0 B", "format 0 B")
+    s.check(fcore.format_file_size(512) == "512 B", "format 512 B")
+    s.check(fcore.format_file_size(1536) == "1.5 KB", "format 1.5 KB")
+    s.check(fcore.format_file_size(2097152) == "2.0 MB", "format 2.0 MB")
+
+    // Strict UTF-8 validation
+    s.check(fcore.is_valid_utf8(&"hello 天工 🚀"), "valid UTF-8 with CJK & emoji")
+    $bad := ""
+    bad.push_byte(0xFF)
+    bad.push_byte(0xFE)
+    s.check(!fcore.is_valid_utf8(&bad), "invalid UTF-8 rejected")
+    $overlong := ""
+    overlong.push_byte(0xC0)
+    overlong.push_byte(0xAF)
+    s.check(!fcore.is_valid_utf8(&overlong), "overlong UTF-8 rejected")
+
+    gbk_tbl := plat.platform_read_asset_bytes("gbk_u16.bin")
+    s.check(gbk_tbl.len == fcore.GBK_TABLE_BYTES, "gbk_u16.bin loaded 47880 bytes")
+
+    // Roundtrip UTF-8, UTF-8 BOM, UTF-16 LE, UTF-16 BE (including CJK + surrogate pair emoji)
+    sample_u := "天工 Forge 🚀\nLine 2"
+    encs_u := [fcore.ENC_UTF8, fcore.ENC_UTF8_BOM, fcore.ENC_UTF16_LE, fcore.ENC_UTF16_BE]
+    for ei in 0:encs_u.len {
+        e := encs_u[ei]
+        enc_b := fcore.encode_utf8_to_bytes(&sample_u, e, &gbk_tbl)
+        s.check(fcore.detect_encoding(&enc_b, true) == e, "detect encoding " + fcore.encoding_name(e))
+        dec_b := fcore.decode_bytes_to_utf8(&enc_b, e, &gbk_tbl)
+        s.check(dec_b == sample_u, "roundtrip encoding " + fcore.encoding_name(e))
+    }
+
+    // Roundtrip GBK real Chinese text
+    sample_zh := "天工编辑器 Forge"
+    gbk_b := fcore.encode_utf8_to_bytes(&sample_zh, fcore.ENC_GBK, &gbk_tbl)
+    s.check(gbk_b.len == 16 && fcore.detect_encoding(&gbk_b, true) == fcore.ENC_GBK, "GBK encode & detect")
+    s.check(fcore.decode_bytes_to_utf8(&gbk_b, fcore.ENC_GBK, &gbk_tbl) == sample_zh, "GBK roundtrip CJK")
+
+    // Roundtrip Win-1252 & Latin-1
+    sample_w := "€—café"
+    w_b := fcore.encode_utf8_to_bytes(&sample_w, fcore.ENC_WIN1252, &gbk_tbl)
+    s.check(fcore.decode_bytes_to_utf8(&w_b, fcore.ENC_WIN1252, &gbk_tbl) == sample_w, "Win-1252 roundtrip")
+    sample_l := "café naïve"
+    l_b := fcore.encode_utf8_to_bytes(&sample_l, fcore.ENC_LATIN1, &gbk_tbl)
+    s.check(fcore.decode_bytes_to_utf8(&l_b, fcore.ENC_LATIN1, &gbk_tbl) == sample_l, "Latin-1 roundtrip")
+    s.check(fcore.parse_encoding_name(&"cp936") == fcore.ENC_GBK && fcore.parse_encoding_name(&"iso-8859-1") == fcore.ENC_LATIN1, "parse_encoding_name aliases")
+}
+
+fn test_editing_safety_and_utf8(s $&Suite) {
+    // Exact undo/redo dirty tracking + save group break
+    $d := ftext.doc_from_string("a.txt", &"hi", 0)
+    s.check(!d.dirty, "initial doc clean")
+    d.insert_text(&"!", false, 4, true)
+    s.check(d.dirty, "edit marks dirty")
+    s.check(d.undo() && !d.dirty, "undo to initial clears dirty")
+    s.check(d.redo() && d.dirty, "redo past initial sets dirty")
+    d.mark_saved()
+    s.check(!d.dirty, "mark_saved clears dirty")
+    d.insert_text(&"?", false, 4, true)
+    s.check(d.dirty && d.undo() && !d.dirty, "post-save edit does not coalesce into saved op; undo restores clean")
+    s.check(d.undo() && d.dirty, "undo past saved state marks dirty again")
+    s.check(d.redo() && !d.dirty, "redo back to saved state clears dirty")
+
+    // Smart auto-pairs
+    $dp := ftext.doc_from_string("p.txt", &"don", 0)
+    dp.set_cursor_pos(3, false)
+    dp.insert_text(&"'", true, 4, true)
+    s.check(dp.table.slice(0, dp.table.total_len) == "don'", "contraction does not double quote")
+    $dw := ftext.doc_from_string("p.txt", &"word", 0)
+    dw.set_cursor_pos(0, false)
+    dw.insert_text(&"(", true, 4, true)
+    s.check(dw.table.slice(0, dw.table.total_len) == "(word", "paren before word does not auto-close")
+    $de := ftext.doc_from_string("p.txt", &"foo", 0)
+    de.set_cursor_pos(3, false)
+    de.insert_text(&"(", true, 4, true)
+    s.check(de.table.slice(0, de.table.total_len) == "foo()", "paren at EOL auto-closes")
+    de.set_cursor_pos(0, false)
+    de.set_cursor_pos(3, true)
+    de.insert_text(&"(", true, 4, true)
+    s.check(de.table.slice(0, de.table.total_len) == "(foo)()", "selection wrap with paren")
+
+    // UTF-8 CJK word navigation, double-click select, and multi-cursor backspace
+    $du := ftext.doc_from_string("u.txt", &"ab 天工 cd", 0)
+    du.set_cursor_pos(0, false)
+    du.move_word_right(false)
+    s.check(du.primary_offset() == 2, "move_word_right stops after ascii word")
+    du.move_word_right(false)
+    s.check(du.primary_offset() == 9 && fcore.is_valid_utf8(&du.line_text(0)), "move_word_right skips CJK word cleanly")
+    du.move_word_left(false)
+    s.check(du.primary_offset() == 3, "move_word_left lands before CJK word")
+    du.select_word_at(4)
+    s.check(du.selected_text() == "天工", "select_word_at selects full CJK word")
+
+    $dmc := ftext.doc_from_string("m.txt", &"你好\n世界", 0)
+    dmc.cursors = [
+        ftext.Cursor{anchor: 6, head: 6, desired_vcol: -1},
+        ftext.Cursor{anchor: 13, head: 13, desired_vcol: -1}
+    ]
+    dmc.backspace(false)
+    dmc_txt := dmc.table.slice(0, dmc.table.total_len)
+    s.check(dmc_txt == "你\n世" && fcore.is_valid_utf8(&dmc_txt), "multi-cursor backspace pops full CJK runes")
+
+    // Line & word editing helpers + multi-cursor copy
+    $dl := ftext.doc_from_string("l.txt", &"  alpha beta\ngamma", 0)
+    dl.set_cursor_pos(8, false)
+    dl.delete_to_line_start()
+    s.check(dl.line_text(0) == "beta", "delete_to_line_start trims to caret")
+    dl.set_cursor_pos(0, false)
+    dl.delete_word_forward()
+    s.check(dl.line_text(0) == "", "delete_word_forward deletes word ahead")
+    dl.insert_text(&"line1", false, 4, true)
+    dl.insert_line_below(true, 4, true)
+    s.check(dl.line_count() == 3 && dl.primary_row() == 1, "insert_line_below adds line below")
+    dl.insert_text(&"mid", false, 4, true)
+    dl.insert_line_above(true, 4, true)
+    s.check(dl.line_count() == 4 && dl.primary_row() == 1, "insert_line_above adds line above")
+    dl.set_cursor_pos(0, false)
+    dl.select_or_extend_line()
+    s.check(dl.selected_text() == "line1\n", "select_or_extend_line selects first line")
+    dl.select_or_extend_line()
+    s.check(dl.selected_text() == "line1\n\n", "second select_or_extend_line extends down")
+
+    $dcp := ftext.doc_from_string("c.txt", &"one two", 0)
+    dcp.cursors = [
+        ftext.Cursor{anchor: 0, head: 3, desired_vcol: -1},
+        ftext.Cursor{anchor: 4, head: 7, desired_vcol: -1}
+    ]
+    s.check(dcp.selected_text_all() == "one\ntwo", "selected_text_all joins multi-cursor selections")
+}
+
+fn test_config_audit_and_wrap(s $&Suite) {
+    // profile applies defaults only for omitted top-level keys
+    p_raw := "profile = \"writing\"\n"
+    pc := fcore.parse_config_xun(&p_raw)
+    s.check(pc.active_profile == "writing" && pc.theme_name == "paper-light" && pc.chrome_style == fcore.CHROME_ZEN && pc.font_size == 16 && !pc.show_sidebar && !pc.show_minimap, "profile fills omitted top-level config keys")
+
+    // explicit top-level keys override profile and survive round-trip
+    p_ov := "profile = \"writing\"\nfont_size = 19\ntheme = \"nord\"\nskin_mode = \"light\"\nbg_image = \"\"\ncustom_bg = \"#101218\"\n"
+    pc2 := fcore.parse_config_xun(&p_ov)
+    s.check(pc2.theme_name == "nord" && pc2.font_size == 19 && pc2.chrome_style == fcore.CHROME_ZEN, "explicit keys override profile defaults")
+    s.check(pc2.skin_ov.is_dark_ov == 0 && pc2.skin_ov.bg_image == "__NONE__", "parse skin_mode and cleared bg_image")
+    ser := fcore.serialize_config_xun(&pc2)
+    s.check(fcore.index_of(&ser, "profile = \"writing\"", 0) >= 0, "serialize persists active profile")
+    s.check(fcore.index_of(&ser, "skin_mode = \"light\"", 0) >= 0, "serialize persists skin_mode")
+    s.check(fcore.index_of(&ser, "bg_image = \"\"", 0) >= 0, "serialize persists cleared bg_image")
+    s.check(fcore.index_of(&ser, "custom_bg = \"#101218\"", 0) >= 0 && fcore.index_of(&ser, "slot_0 =", 0) < 0, "serialize deduplicates named color slots")
+    pc3 := fcore.parse_config_xun(&ser)
+    s.check(pc3.active_profile == "writing" && pc3.theme_name == "nord" && pc3.font_size == 19 && pc3.skin_ov.is_dark_ov == 0 && pc3.skin_ov.bg_image == "__NONE__", "config round-trip preserves profile + overrides + skin_mode + bg_image")
+
+    // user mono_font_path overrides skin font
+    $fc := fcore.config_default()
+    fc.mono_font_path = "/custom/user.ttf"
+    $base_th := fcore.theme_obsidian_dark()
+    base_th.mono_font = "/skin/skin.ttf"
+    eff_th := fcore.resolve_effective_theme_from_base(&fc, &base_th)
+    s.check(eff_th.mono_font == "/custom/user.ttf", "user mono_font overrides skin font")
+
+    // Path ~/ expansion & font_family resolution
+    exp := plat.platform_expand_path(&"~/foo.png")
+    s.check(exp.len > 9 && fcore.ends_with(&exp, "/foo.png") && exp[0] != 126, "platform_expand_path expands leading ~/")
+    s.check(plat.platform_resolve_font_family(&"JetBrains Mono") == "", "default JetBrains Mono uses bundled font")
+    if plat.platform_caps().os_name == "macos" {
+        cn := plat.platform_resolve_font_family(&"Courier New")
+        s.check(cn.len > 0 && fcore.ends_with(&cn, ".ttf"), "macOS font_family resolves Courier New to .ttf")
+    }
+
+    // Soft word wrap segmentation (ASCII words, long unbroken token, tabs, CJK)
+    asc := "alpha beta gamma delta epsilon"
+    asegs := frend.compute_line_wrap_segs(&asc, 4, 14)
+    s.check(asegs.len >= 3 && asegs[0].byte_start == 0 && asegs[asegs.len - 1].byte_end == asc.len, "wrap segments ASCII words cleanly")
+    tok := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    tsegs := frend.compute_line_wrap_segs(&tok, 4, 12)
+    s.check(tsegs.len == 3 && tsegs[0].byte_end == 12 && tsegs[1].byte_end == 24, "wrap hard-breaks long unbroken token")
+    tabbed := "\t\thello world test line"
+    tbsegs := frend.compute_line_wrap_segs(&tabbed, 4, 14)
+    s.check(tbsegs.len >= 2, "wrap handles tabs")
+    cjk := "天工编辑器自动换行测试中文宽度"
+    csegs := frend.compute_line_wrap_segs(&cjk, 4, 10)
+    $valid_utf8_segs := true
+    for i in 0:csegs.len {
+        sg := cjk[csegs[i].byte_start : csegs[i].byte_end]
+        if !fcore.is_valid_utf8(&sg) { valid_utf8_segs = false }
+    }
+    s.check(csegs.len >= 3 && valid_utf8_segs, "wrap keeps multi-byte CJK UTF-8 intact")
+}
+
 fn main() {
     $s := Suite{passed: 0, failed: 0}
     test_piece_table($&s)
@@ -380,6 +613,10 @@ fn main() {
     test_skins_and_paths($&s)
     test_multilang_highlighting($&s)
     test_refactored_invariants($&s)
+    test_editor_interactions($&s)
+    test_size_and_encodings($&s)
+    test_editing_safety_and_utf8($&s)
+    test_config_audit_and_wrap($&s)
     println("[EDITOR-TEST] passed=" + str(s.passed) + " failed=" + str(s.failed))
     if s.failed > 0 { <<< 1 }
 }

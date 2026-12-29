@@ -2,6 +2,8 @@
 
 fcore #forge/core
 
+pub const ORIG_LF_STRIDE = 64
+
 pub struct Piece {
     pub is_add bool
     pub start int
@@ -13,8 +15,99 @@ pub struct PieceTable {
     pub orig_buf string
     pub add_buf string
     pub pieces []Piece
+    pub orig_lf_chk []int
     pub total_len int
     pub total_lines int
+}
+
+fn build_lf_checkpoints(buf &string, out_lf $&int) []int {
+    $chk := []int{}
+    $cnt := 0
+    $pos := 0
+    while pos < buf.len {
+        hit := fcore.index_of_byte(buf, 10, pos)
+        if hit < 0 { <- }
+        cnt += 1
+        if (cnt & 63) == 0 {
+            chk.push(hit)
+        }
+        pos = hit + 1
+    }
+    *out_lf = cnt
+    << chk
+}
+
+fn chk_lower_bound(chk &[]int, target_pos int) int {
+    $lo := 0
+    $hi := chk.len
+    while lo < hi {
+        mid := lo + (hi - lo) / 2
+        if chk[mid] < target_pos { lo = mid + 1 }
+        else { hi = mid }
+    }
+    << lo
+}
+
+fn (pt &PieceTable) orig_lf_before_info(x int, out_last_lf $&int) int {
+    cx := fcore.clamp_i(x, 0, pt.orig_buf.len)
+    if cx <= 0 {
+        *out_last_lf = -1
+        << 0
+    }
+    k := chk_lower_bound(&pt.orig_lf_chk, cx)
+    $cnt := 0
+    $last_lf := -1
+    $pos := 0
+    if k > 0 {
+        cnt = k * ORIG_LF_STRIDE
+        last_lf = pt.orig_lf_chk[k - 1]
+        pos = last_lf + 1
+    }
+    while pos < cx {
+        hit := fcore.index_of_byte(&pt.orig_buf, 10, pos)
+        if hit < 0 || hit >= cx { <- }
+        cnt += 1
+        last_lf = hit
+        pos = hit + 1
+    }
+    *out_last_lf = last_lf
+    << cnt
+}
+
+fn (pt &PieceTable) orig_nth_lf_in_range(start int, length int, target_nth int) int {
+    if target_nth <= 0 || length <= 0 { << -1 }
+    end := fcore.min_i(pt.orig_buf.len, start + length)
+    $dummy := -1
+    base_cnt := pt.orig_lf_before_info(start, $&dummy)
+    global_nth := base_cnt + target_nth
+    chk_idx := (global_nth / ORIG_LF_STRIDE) - 1
+    if (global_nth & 63) == 0 {
+        if chk_idx >= 0 && chk_idx < pt.orig_lf_chk.len {
+            hit := pt.orig_lf_chk[chk_idx]
+            if hit >= start && hit < end { << hit - start }
+        }
+        << -1
+    }
+    $seen := base_cnt
+    $pos := start
+    if chk_idx >= 0 && chk_idx < pt.orig_lf_chk.len {
+        ch_off := pt.orig_lf_chk[chk_idx]
+        if ch_off >= end { << -1 }
+        if ch_off >= start {
+            seen = (chk_idx + 1) * ORIG_LF_STRIDE
+            pos = ch_off + 1
+        }
+    }
+    need := global_nth - seen
+    $found := 0
+    while pos < end {
+        hit := fcore.index_of_byte(&pt.orig_buf, 10, pos)
+        if hit < 0 || hit >= end { <- }
+        found += 1
+        if found == need { << hit - start }
+        pos = hit + 1
+    }
+    << -1
 }
 
 fn count_lf_range(buf &string, start int, length int) int {
@@ -48,7 +141,8 @@ fn nth_lf_offset_in_range(buf &string, start int, length int, target_nth int) in
 
 pub fn piece_table_from_text(raw &string) PieceTable {
     $pieces := []Piece{}
-    lf := fcore.count_lf_bytes(raw)
+    $lf := 0
+    chk := build_lf_checkpoints(raw, $&lf)
     if raw.len > 0 {
         pieces.push(Piece{is_add: false, start: 0, length: raw.len, lf_count: lf})
     }
@@ -56,6 +150,7 @@ pub fn piece_table_from_text(raw &string) PieceTable {
         orig_buf: *raw + "",
         add_buf: "",
         pieces: pieces,
+        orig_lf_chk: chk,
         total_len: raw.len,
         total_lines: lf + 1
     }
@@ -76,7 +171,11 @@ pub fn (pt &PieceTable) buf_slice(p &Piece, rel_start int, rel_end int) string {
 
 fn (pt &PieceTable) piece_lf_range(p &Piece, rel_start int, rel_len int) int {
     if p.is_add { << count_lf_range(&pt.add_buf, p.start + rel_start, rel_len) }
-    << count_lf_range(&pt.orig_buf, p.start + rel_start, rel_len)
+    if rel_len <= 0 { << 0 }
+    $d0 := -1
+    $d1 := -1
+    s := p.start + rel_start
+    << pt.orig_lf_before_info(s + rel_len, $&d1) - pt.orig_lf_before_info(s, $&d0)
 }
 
 pub fn (pt &PieceTable) line_count() int {
@@ -130,10 +229,12 @@ fn try_coalesce_last_add(pieces $&[]Piece, add_start int, text_len int, add_lf i
 pub fn (pt $&PieceTable) compact_if_needed() {
     if pt.pieces.len <= 2048 { << }
     flat := pt.slice(0, pt.total_len)
-    lf := fcore.count_lf_bytes(&flat)
+    $lf := 0
+    chk := build_lf_checkpoints(&flat, $&lf)
     pt.orig_buf = flat
     pt.add_buf = ""
     pt.pieces = []Piece{}
+    pt.orig_lf_chk = chk
     if pt.orig_buf.len > 0 {
         pt.pieces.push(Piece{is_add: false, start: 0, length: pt.orig_buf.len, lf_count: lf})
     }
@@ -249,7 +350,7 @@ pub fn (pt &PieceTable) line_start_offset(line_idx int) int {
         need := target_lf - seen_lf
         $rel := -1
         if p.is_add { rel = nth_lf_offset_in_range(&pt.add_buf, p.start, p.length, need) }
-        else { rel = nth_lf_offset_in_range(&pt.orig_buf, p.start, p.length, need) }
+        else { rel = pt.orig_nth_lf_in_range(p.start, p.length, need) }
         if rel >= 0 { << doc_pos + rel + 1 }
         doc_pos += p.length
     }
@@ -283,7 +384,7 @@ pub fn (pt &PieceTable) line_bounds(line_idx int, out_start $&int, out_end $&int
             need := ri - seen_lf
             $rel := -1
             if p.is_add { rel = nth_lf_offset_in_range(&pt.add_buf, p.start, p.length, need) }
-            else { rel = nth_lf_offset_in_range(&pt.orig_buf, p.start, p.length, need) }
+            else { rel = pt.orig_nth_lf_in_range(p.start, p.length, need) }
             if rel >= 0 {
                 s = doc_pos + rel + 1
                 if rel + 1 < p.length {
@@ -367,33 +468,44 @@ pub fn (pt &PieceTable) offset_to_line_col(offset int, out_row $&int, out_col $&
         p_end := doc_pos + p.length
         if p_end <= off {
             if p.lf_count > 0 {
-                $last_rel := -1
-                $search_p := p.start
-                p_lim := p.start + p.length
-                while search_p < p_lim {
-                    $hit := -1
-                    if p.is_add { hit = fcore.index_of_byte(&pt.add_buf, 10, search_p) }
-                    else { hit = fcore.index_of_byte(&pt.orig_buf, 10, search_p) }
-                    if hit < 0 || hit >= p_lim { <- }
-                    last_rel = hit - p.start
-                    search_p = hit + 1
+                if !p.is_add {
+                    $last_abs := -1
+                    _ := pt.orig_lf_before_info(p.start + p.length, $&last_abs)
+                    if last_abs >= p.start { last_lf_pos = doc_pos + (last_abs - p.start) }
+                } else {
+                    $last_rel := -1
+                    $search_p := p.start
+                    p_lim := p.start + p.length
+                    while search_p < p_lim {
+                        hit := fcore.index_of_byte(&pt.add_buf, 10, search_p)
+                        if hit < 0 || hit >= p_lim { <- }
+                        last_rel = hit - p.start
+                        search_p = hit + 1
+                    }
+                    if last_rel >= 0 { last_lf_pos = doc_pos + last_rel }
                 }
-                if last_rel >= 0 { last_lf_pos = doc_pos + last_rel }
                 seen_lf += p.lf_count
             }
             doc_pos = p_end
         } else {
             sub_len := off - doc_pos
-            $search_p := p.start
-            sub_lim := p.start + sub_len
-            while search_p < sub_lim {
-                $hit := -1
-                if p.is_add { hit = fcore.index_of_byte(&pt.add_buf, 10, search_p) }
-                else { hit = fcore.index_of_byte(&pt.orig_buf, 10, search_p) }
-                if hit < 0 || hit >= sub_lim { <- }
-                seen_lf += 1
-                last_lf_pos = doc_pos + (hit - p.start)
-                search_p = hit + 1
+            if !p.is_add {
+                $l0 := -1
+                $l1 := -1
+                c0 := pt.orig_lf_before_info(p.start, $&l0)
+                c1 := pt.orig_lf_before_info(p.start + sub_len, $&l1)
+                seen_lf += c1 - c0
+                if l1 >= p.start { last_lf_pos = doc_pos + (l1 - p.start) }
+            } else {
+                $search_p := p.start
+                sub_lim := p.start + sub_len
+                while search_p < sub_lim {
+                    hit := fcore.index_of_byte(&pt.add_buf, 10, search_p)
+                    if hit < 0 || hit >= sub_lim { <- }
+                    seen_lf += 1
+                    last_lf_pos = doc_pos + (hit - p.start)
+                    search_p = hit + 1
+                }
             }
             <-
         }

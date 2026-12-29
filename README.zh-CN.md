@@ -43,7 +43,8 @@ Forge 内置 10 套主题皮肤，并在 [`skins/`](skins/) 目录附带 3 套�
 
 ```bash
 make build              # 构建宿主程序 build/forge
-make test               # 运行编辑引擎与工作台回归测试
+make test               # 运行编辑引擎、工作台与大文件性能回归测试
+make bench              # 构建并运行原生大文件效率基准测试
 make smoke              # 运行无头自检与 CLI --check / --fmt 检查
 make screenshot         # 导出 build/screenshot.png
 make check              # 执行全部 10 目标跨平台类型检查

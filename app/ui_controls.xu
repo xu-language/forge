@@ -1,0 +1,208 @@
+@forge/app
+
+fcore #forge/core
+plat #forge/platform
+frend #forge/render
+
+pub fn draw_primary_btn(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    x int,
+    y int,
+    w int,
+    h int,
+    rad int,
+    label string,
+    enabled bool,
+    hx int,
+    hy int
+) {
+    if !enabled {
+        draw_tonal_btn(raster, fonts, th, x, y, w, h, rad, label, false, hx, hy)
+        <<
+    }
+    hov := fcore.rect_contains(x, y, w, h, hx, hy)
+    bg := fcore.sel_i(hov, fcore.blend_rgb(th.fg_rgb, th.accent_rgb, 28), th.accent_rgb)
+    fg := fcore.contrast_fg_for(bg)
+    raster.fill_rounded_rect(x, y, w, h, rad, bg)
+    if w > rad * 2 + 2 {
+        raster.fill_rect_alpha(x + rad, y + 1, w - rad * 2, 1, 0xFFFFFF, 34)
+    }
+    tw := fonts.ui_text_width_styled(11.0, true, &label)
+    tx := x + fcore.max_i(4, (w - tw) / 2)
+    _ := fonts.draw_ui_text_cy(raster, tx, y, h, 11.0, fg, 255, true, &label, x + 2, y + 1, x + w - 2, y + h - 1)
+}
+
+pub fn draw_tonal_btn(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    x int,
+    y int,
+    w int,
+    h int,
+    rad int,
+    label string,
+    enabled bool,
+    hx int,
+    hy int
+) {
+    bdr_base := fcore.effective_border_rgb(th)
+    hov := enabled && fcore.rect_contains(x, y, w, h, hx, hy)
+    bg := fcore.sel_i(!enabled, fcore.blend_rgb(th.surface_bg, th.canvas_bg, 195), fcore.sel_i(hov, fcore.blend_rgb(th.fg_rgb, th.surface_bg, 22), th.surface_bg))
+    bdr := fcore.sel_i(!enabled, fcore.blend_rgb(bdr_base, th.surface_bg, 145), fcore.sel_i(hov, fcore.blend_rgb(th.fg_rgb, bdr_base, 72), bdr_base))
+    fg := fcore.sel_i(enabled, th.fg_rgb, fcore.blend_rgb(th.muted_rgb, th.surface_bg, 155))
+    raster.fill_rounded_rect(x, y, w, h, rad, bg)
+    raster.draw_rounded_border(x, y, w, h, rad, bdr)
+    tw := fonts.ui_text_width_styled(11.0, false, &label)
+    tx := x + fcore.max_i(4, (w - tw) / 2)
+    _ := fonts.draw_ui_text_cy(raster, tx, y, h, 11.0, fg, fcore.sel_i(enabled, fcore.sel_i(hov, 255, 240), 230), false, &label, x + 2, y + 1, x + w - 2, y + h - 1)
+}
+
+pub fn draw_seg_group(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    x int,
+    y int,
+    w int,
+    h int,
+    rad int,
+    labels &[]string,
+    active_idx int,
+    hx int,
+    hy int
+) {
+    n := labels.len
+    if n <= 0 || w <= 4 { << }
+    bdr := fcore.effective_border_rgb(th)
+    track_bg := fcore.blend_rgb(th.canvas_bg, th.surface_bg, 120)
+    raster.fill_rounded_rect(x, y, w, h, rad, track_bg)
+    raster.draw_rounded_border(x, y, w, h, rad, bdr)
+    inner_w := w - 4
+    inner_r := fcore.max_i(2, rad - 1)
+    $dn := n
+    if dn <= 0 { dn = 1 }
+    for i in 0:n {
+        sx0 := x + 2 + (i * inner_w) / dn
+        sx1 := x + 2 + ((i + 1) * inner_w) / dn
+        sw := fcore.max_i(4, sx1 - sx0)
+        is_act := i == active_idx
+        is_hov := !is_act && fcore.rect_contains(sx0, y + 2, sw, h - 4, hx, hy)
+        if is_act {
+            thumb_bg := fcore.blend_rgb(th.accent_rgb, th.elevated_bg, 38)
+            thumb_bdr := fcore.blend_rgb(th.accent_rgb, bdr, 120)
+            raster.fill_rounded_rect(sx0, y + 2, sw, h - 4, inner_r, thumb_bg)
+            if sw > inner_r * 2 + 2 {
+                raster.fill_rect_alpha(sx0 + inner_r, y + 3, sw - inner_r * 2, 1, th.fg_rgb, 18)
+            }
+            raster.draw_rounded_border(sx0, y + 2, sw, h - 4, inner_r, thumb_bdr)
+        } else if is_hov {
+            raster.fill_rounded_rect(sx0, y + 2, sw, h - 4, inner_r, fcore.blend_rgb(th.fg_rgb, track_bg, 22))
+        } else if i > 0 && i - 1 != active_idx {
+            raster.fill_rect(sx0, y + 6, 1, fcore.max_i(2, h - 12), fcore.blend_rgb(bdr, track_bg, 140))
+        }
+        lbl := labels[i] + ""
+        tw := fonts.ui_text_width_styled(11.0, is_act, &lbl)
+        tx := sx0 + fcore.max_i(3, (sw - tw) / 2)
+        fg := fcore.sel_i(is_act || is_hov, th.fg_rgb, th.muted_rgb)
+        _ := fonts.draw_ui_text_cy(raster, tx, y + 2, h - 4, 11.0, fg, fcore.sel_i(is_act, 255, fcore.sel_i(is_hov, 245, 225)), is_act, &lbl, sx0 + 2, y + 2, sx0 + sw - 2, y + h - 2)
+    }
+}
+
+pub fn draw_toggle_chip(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    x int,
+    y int,
+    w int,
+    h int,
+    rad int,
+    active bool,
+    label string,
+    hx int,
+    hy int
+) {
+    bdr_base := fcore.effective_border_rgb(th)
+    hov := fcore.rect_contains(x, y, w, h, hx, hy)
+    bg0 := fcore.sel_i(active, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 30), th.surface_bg)
+    bg := fcore.sel_i(hov, fcore.blend_rgb(th.fg_rgb, bg0, 18), bg0)
+    bdr0 := fcore.sel_i(active, fcore.blend_rgb(th.accent_rgb, bdr_base, 108), bdr_base)
+    bdr := fcore.sel_i(hov && !active, fcore.blend_rgb(th.fg_rgb, bdr0, 64), bdr0)
+    fg := fcore.sel_i(active || hov, th.fg_rgb, th.muted_rgb)
+    raster.fill_rounded_rect(x, y, w, h, rad, bg)
+    raster.draw_rounded_border(x, y, w, h, rad, bdr)
+    cy := y + h / 2
+    if active {
+        raster.fill_circle(x + 11, cy, 4, th.accent_rgb)
+        raster.fill_circle(x + 11, cy, 1, fcore.contrast_fg_for(th.accent_rgb))
+    } else {
+        raster.fill_circle(x + 11, cy, 4, bdr)
+        raster.fill_circle(x + 11, cy, 3, bg)
+    }
+    _ := fonts.draw_ui_text_cy(raster, x + 21, y, h, 11.0, fg, fcore.sel_i(active, 255, fcore.sel_i(hov, 245, 225)), active, &label, x + 19, y + 1, x + w - 4, y + h - 1)
+}
+
+pub fn draw_input_box(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    x int,
+    y int,
+    w int,
+    h int,
+    rad int,
+    value &string,
+    placeholder string,
+    focused bool,
+    is_mono bool
+) {
+    bdr := fcore.effective_border_rgb(th)
+    raster.fill_rounded_rect(x, y, w, h, rad, th.canvas_bg)
+    raster.draw_rounded_border(x, y, w, h, rad, fcore.sel_i(focused, th.accent_rgb, bdr))
+    $disp := *value + ""
+    col := fcore.sel_i(disp.len > 0 || focused, th.fg_rgb, th.muted_rgb)
+    if disp.len == 0 && !focused {
+        disp = placeholder
+    }
+    $end_x := x + fcore.sel_i(is_mono, 8, 10)
+    if disp.len > 0 {
+        if is_mono {
+            end_x = fonts.draw_mono_text_cy(raster, x + 8, y, h, 11.0, col, 250, false, &disp, x + 4, y + 1, x + w - 6, y + h - 1)
+        } else {
+            end_x = fonts.draw_ui_text_cy(raster, x + 10, y, h, 11.5, col, 250, false, &disp, x + 6, y + 1, x + w - 6, y + h - 1)
+        }
+    }
+    if focused {
+        caret_x := fcore.clamp_i(end_x + 1, x + 6, x + w - 8)
+        raster.fill_rect(caret_x, y + 6, 2, fcore.max_i(8, h - 12), th.accent_rgb)
+    }
+}
+
+pub fn draw_keycap(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    right_x int,
+    row_y int,
+    row_h int,
+    text &string,
+    active bool
+) int {
+    if text.len == 0 { << right_x }
+    bdr := fcore.effective_border_rgb(th)
+    tw := fonts.mono_text_width(10.0, text)
+    kw := tw + 12
+    kh := 20
+    kx := right_x - kw
+    ky := row_y + (row_h - kh) / 2
+    kbg := fcore.sel_i(active, fcore.blend_rgb(th.accent_rgb, th.elevated_bg, 42), fcore.blend_rgb(th.surface_bg, th.canvas_bg, 190))
+    kbdr := fcore.sel_i(active, fcore.blend_rgb(th.accent_rgb, bdr, 128), bdr)
+    kfg := fcore.sel_i(active, th.fg_rgb, th.muted_rgb)
+    raster.fill_rounded_rect(kx, ky, kw, kh, 4, kbg)
+    raster.draw_rounded_border(kx, ky, kw, kh, 4, kbdr)
+    _ := fonts.draw_mono_text_cy(raster, kx + 6, ky, kh, 10.0, kfg, fcore.sel_i(active, 255, 225), false, text, kx + 2, ky, kx + kw - 2, ky + kh)
+    << kx
+}

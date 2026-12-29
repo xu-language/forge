@@ -194,7 +194,8 @@ pub fn lex_json_state(line &string, state $&int) []TokenSpan {
             s0 := i
             i = scan_quoted_str(line, i, 34, true)
             k := skip_ws(line, i)
-            kind := fcore.sel_i(k < n && ((*line)[k] & 255) == 58, TOK_KEY, TOK_STR)
+            $kind := TOK_STR
+            if k < n && ((*line)[k] & 255) == 58 { kind = TOK_KEY }
             emit_span($&out, s0, i, kind, false)
             ->
         }

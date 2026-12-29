@@ -21,7 +21,8 @@ fn draw_mini_skin_card(
     y int,
     w int,
     h int,
-    is_active bool
+    is_active bool,
+    is_hov bool
 ) {
     cr := fcore.clamp_i(th.corner_radius, 4, 8)
     if sk.bg_style == fcore.BG_GRADIENT && sk.bg_gradient_end > 0 {
@@ -47,24 +48,25 @@ fn draw_mini_skin_card(
     raster.fill_rect(x + 70, y + 23, 48, 2, sk.tok_str)
     raster.fill_rect(x + 48, y + 29, 60, 2, sk.tok_cmt)
     bar_bg := fcore.blend_rgb(sk.elevated_bg, sk.canvas_bg, 220)
-    raster.fill_rect(x + 1, y + h - 19, w - 2, 18, bar_bg)
+    raster.fill_rounded_bottom_rect(x + 1, y + h - 19, w - 2, 18, fcore.max_i(2, cr - 1), bar_bg)
     raster.fill_rect(x + 1, y + h - 19, w - 2, 1, fcore.blend_rgb(sk.border_rgb, sk.canvas_bg, 180))
     raster.fill_circle(x + 11, y + h - 10, 3, sk.accent_rgb)
     lfg := fcore.contrast_fg_for(bar_bg)
     lbl := sk.label + ""
-    _ := fonts.draw_ui_text(raster, x + 19, y + h - 16, 10.5, lfg, 245, is_active, &lbl, x + 18, y + h - 19, x + w - 24, y + h - 1)
+    _ := fonts.draw_ui_text_cy(raster, x + 19, y + h - 19, 18, 10.5, lfg, 245, is_active, &lbl, x + 18, y + h - 19, x + w - 24, y + h - 1)
     if is_active {
         raster.draw_rounded_border(x, y, w, h, cr, th.accent_rgb)
         raster.draw_rounded_border(x + 1, y + 1, w - 2, h - 2, fcore.max_i(2, cr - 1), th.accent_rgb)
         raster.fill_circle(x + w - 12, y + h - 10, 6, th.accent_rgb)
         raster.draw_vec_check(x + w - 15, y + h - 13, fcore.contrast_fg_for(th.accent_rgb))
     } else {
-        bcol := fcore.effective_border_rgb(th)
+        bcol := fcore.sel_i(is_hov, fcore.blend_rgb(th.fg_rgb, th.border_rgb, 96), fcore.effective_border_rgb(th))
         raster.draw_rounded_border(x, y, w, h, cr, bcol)
         if sk.is_custom {
             tag := "C"
             raster.fill_rounded_rect_alpha(x + w - 18, y + h - 16, 12, 12, 3, sk.accent_rgb, 60)
-            _ := fonts.draw_ui_text(raster, x + w - 15, y + h - 16, 9.5, lfg, 230, true, &tag, x + w - 19, y + h - 17, x + w - 5, y + h - 3)
+            tw_c := fonts.ui_text_width_styled(9.5, true, &tag)
+            _ := fonts.draw_ui_text_cy(raster, x + w - 18 + (12 - tw_c) / 2, y + h - 16, 12, 9.5, lfg, 235, true, &tag, x + w - 19, y + h - 17, x + w - 5, y + h - 3)
         }
     }
 }
@@ -83,57 +85,62 @@ fn draw_slider_row(
     c1 int,
     is_hue bool,
     val_txt string,
-    knob_col int
+    knob_col int,
+    hx int,
+    hy int
 ) {
     bdr := fcore.effective_border_rgb(th)
     bar_x := lx + SLIDER_LBL_W
     bar_w := bw - SLIDER_TAIL_W
-    _ := fonts.draw_ui_text(raster, lx, y + 3, 11.0, th.muted_rgb, 240, true, &lbl, lx, y, lx + 54, y + 22)
+    hov := fcore.rect_contains(bar_x - 6, y, bar_w + 12, 22, hx, hy)
+    _ := fonts.draw_ui_text_cy(raster, lx, y, 22, 11.0, th.muted_rgb, 240, true, &lbl, lx, y, lx + 54, y + 22)
     if is_hue {
-        raster.fill_hue_gradient_rounded(bar_x, y + 5, bar_w, 12, 6)
+        raster.fill_hue_gradient_rounded(bar_x, y + 7, bar_w, 8, 4)
     } else {
-        raster.fill_h_gradient_rounded(bar_x, y + 5, bar_w, 12, 6, c0, c1)
+        raster.fill_h_gradient_rounded(bar_x, y + 7, bar_w, 8, 4, c0, c1)
     }
-    raster.draw_rounded_border(bar_x, y + 5, bar_w, 12, 6, bdr)
+    raster.draw_rounded_border(bar_x, y + 7, bar_w, 8, 4, fcore.sel_i(hov, fcore.blend_rgb(th.fg_rgb, bdr, 90), bdr))
     $den := fcore.max_i(1, max_v)
     if den <= 0 { den = 1 }
     kx := bar_x + (fcore.clamp_i(val, 0, max_v) * (bar_w - 1)) / den
-    raster.fill_circle(kx, y + 11, 7, th.fg_rgb)
-    raster.fill_circle(kx, y + 11, 5, knob_col)
-    vw := fonts.ui_text_width(11.0, &val_txt)
-    _ := fonts.draw_mono_text(raster, lx + bw - vw - 2, y + 4, 11.0, th.fg_rgb, 240, false, &val_txt, lx + bw - 44, y, lx + bw, y + 22)
+    raster.fill_circle(kx, y + 11, fcore.sel_i(hov, 8, 7), th.fg_rgb)
+    raster.fill_circle(kx, y + 11, fcore.sel_i(hov, 6, 5), knob_col)
+    vw := fonts.mono_text_width(10.5, &val_txt)
+    _ := fonts.draw_mono_text_cy(raster, lx + bw - vw - 2, y, 22, 10.5, th.fg_rgb, 240, false, &val_txt, lx + bw - 48, y, lx + bw, y + 22)
 }
 
 fn render_subtab_presets(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp, lx int, by int, bw int) {
     th := &app.theme
     bdr := fcore.effective_border_rgb(th)
     btn_r := fcore.clamp_i(th.corner_radius, 2, 6)
+    loc := app.locale
     total_sk := app.skins.len
     $pages := (total_sk + 7) / 8
     if pages <= 0 { pages = 1 }
     cur_page := fcore.clamp_i(app.skin_scroll, 0, pages - 1)
 
-    // Header: Count + Pager + Reload + Lock Style
-    g_ttl := fi18n.tr(app.locale, "forge.skin_gallery") + " (" + str(total_sk) + ")"
-    _ := fonts.draw_ui_text(raster, lx, by + 3, 11.0, th.fg_rgb, 245, true, &g_ttl, lx, by, lx + 168, by + 22)
-    // Lock Style toggle pill
-    lk_x := lx + bw - 82
+    div_c := fcore.blend_rgb(bdr, th.elevated_bg, 155)
+    // Header: Count + Pager + Reload + Calm Lock Style Toggle
+    g_ttl := fi18n.tr(loc, "forge.skin_gallery") + " (" + str(total_sk) + ")"
+    _ := fonts.draw_ui_text_cy(raster, lx, by, 22, 11.0, th.fg_rgb, 245, true, &g_ttl, lx, by, lx + 164, by + 22)
+    lk_x := lx + bw - 88
     lk_act := app.cfg.lock_skin_geometry
-    lk_bg := fcore.sel_i(lk_act, th.accent_rgb, th.surface_bg)
-    lk_fg := fcore.sel_i(lk_act, fcore.contrast_fg_for(lk_bg), th.muted_rgb)
-    raster.fill_rounded_rect(lk_x, by, 82, 22, btn_r, lk_bg)
-    if !lk_act { raster.draw_rounded_border(lk_x, by, 82, 22, btn_r, bdr) }
-    raster.draw_vec_lock(lk_x + 7, by + 5, lk_fg, lk_act)
-    lk_s := fi18n.tr(app.locale, "forge.skin_lock_geom")
-    _ := fonts.draw_ui_text(raster, lk_x + 20, by + 4, 10.5, lk_fg, 250, lk_act, &lk_s, lk_x + 19, by, lk_x + 79, by + 22)
+    lk_bg := fcore.sel_i(lk_act, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 34), th.surface_bg)
+    lk_bdr := fcore.sel_i(lk_act, fcore.blend_rgb(th.accent_rgb, bdr, 115), bdr)
+    lk_fg := fcore.sel_i(lk_act, th.fg_rgb, th.muted_rgb)
+    raster.fill_rounded_rect(lk_x, by, 88, 22, btn_r, lk_bg)
+    raster.draw_rounded_border(lk_x, by, 88, 22, btn_r, lk_bdr)
+    raster.draw_vec_lock(lk_x + 7, by + 5, fcore.sel_i(lk_act, th.accent_rgb, th.muted_rgb), lk_act)
+    lk_s := fi18n.tr(loc, "forge.skin_lock_geom")
+    _ := fonts.draw_ui_text_cy(raster, lk_x + 21, by, 22, 10.5, lk_fg, 250, lk_act, &lk_s, lk_x + 19, by, lk_x + 85, by + 22)
 
-    draw_studio_btn(raster, fonts, th, lk_x - 52, by, 48, 22, btn_r, false, fi18n.tr(app.locale, "forge.skin_reload"))
+    draw_tonal_btn(raster, fonts, th, lk_x - 52, by, 48, 22, btn_r, fi18n.tr(loc, "forge.skin_reload"), true, app.hover_x, app.hover_y)
     if pages > 1 {
-        draw_studio_btn(raster, fonts, th, lk_x - 128, by, 22, 22, btn_r, false, "<")
+        draw_tonal_btn(raster, fonts, th, lk_x - 128, by, 22, 22, btn_r, "<", cur_page > 0, app.hover_x, app.hover_y)
         pg_s := str(cur_page + 1) + "/" + str(pages)
-        pg_w := fonts.ui_text_width(10.5, &pg_s)
-        _ := fonts.draw_ui_text(raster, lk_x - 104 + (24 - pg_w) / 2, by + 5, 10.5, th.muted_rgb, 235, false, &pg_s, lk_x - 106, by, lk_x - 78, by + 22)
-        draw_studio_btn(raster, fonts, th, lk_x - 78, by, 22, 22, btn_r, false, ">")
+        pg_w := fonts.mono_text_width(10.0, &pg_s)
+        _ := fonts.draw_mono_text_cy(raster, lk_x - 104 + (24 - pg_w) / 2, by, 22, 10.0, th.muted_rgb, 235, false, &pg_s, lk_x - 106, by, lk_x - 78, by + 22)
+        draw_tonal_btn(raster, fonts, th, lk_x - 78, by, 22, 22, btn_r, ">", cur_page < pages - 1, app.hover_x, app.hover_y)
     }
 
     // 2x4 Miniature IDE Cards (8 per page)
@@ -150,63 +157,59 @@ fn render_subtab_presets(raster $&plat.SwRaster, fonts $&frend.FontContext, app 
         cy := by + PRESET_GRID_Y + row * (card_h + PRESET_CARD_GAP)
         sk := &app.skins[si]
         is_act := fcore.to_lower_ascii(&sk.name) == act_low
-        draw_mini_skin_card(raster, fonts, th, sk, cx, cy, card_w, card_h, is_act)
+        is_hov := fcore.rect_contains(cx, cy, card_w, card_h, app.hover_x, app.hover_y)
+        draw_mini_skin_card(raster, fonts, th, sk, cx, cy, card_w, card_h, is_act, is_hov)
     }
 
-    raster.fill_rect(lx, by + 298, bw, 1, bdr)
+    raster.fill_rect(lx, by + 300, bw, 1, div_c)
 
     // Quick Harmony / Invert strip
-    draw_studio_btn(raster, fonts, th, lx, by + PRESET_HARM_Y, (bw - 8) / 2, 28, btn_r, false, fi18n.tr(app.locale, "forge.skin_harmonize"))
-    draw_studio_btn(raster, fonts, th, lx + (bw - 8) / 2 + 8, by + PRESET_HARM_Y, (bw - 8) / 2, 28, btn_r, false, fi18n.tr(app.locale, "forge.skin_invert"))
+    hw := (bw - 8) / 2
+    draw_tonal_btn(raster, fonts, th, lx, by + PRESET_HARM_Y, hw, 28, btn_r, fi18n.tr(loc, "forge.skin_harmonize"), true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + hw + 8, by + PRESET_HARM_Y, bw - hw - 8, 28, btn_r, fi18n.tr(loc, "forge.skin_invert"), true, app.hover_x, app.hover_y)
 
-    raster.fill_rect(lx, by + 350, bw, 1, bdr)
+    raster.fill_rect(lx, by + 356, bw, 1, div_c)
 
-    // Custom Skin Lifecycle
-    nlbl := fi18n.tr(app.locale, "forge.skin_save") + " / Lifecycle"
-    _ := fonts.draw_ui_text(raster, lx, by + 362, 11.0, th.fg_rgb, 240, true, &nlbl, lx, by + 360, lx + bw, by + 380)
-    ny := by + PRESET_NAME_Y
-    raster.fill_rounded_rect(lx, ny, bw, 28, btn_r, th.canvas_bg)
-    raster.draw_rounded_border(lx, ny, bw, 28, btn_r, fcore.sel_i(app.skin_name_focus, th.accent_rgb, bdr))
-    $ndisp := app.skin_name_buf + ""
-    ncol := fcore.sel_i(ndisp.len > 0, th.fg_rgb, th.muted_rgb)
-    if ndisp.len == 0 && !app.skin_name_focus {
-        ndisp = fi18n.tr(app.locale, "forge.skin_name_ph")
-    } else if app.skin_name_focus {
-        ndisp = ndisp + "|"
-    }
-    _ := fonts.draw_ui_text(raster, lx + 10, ny + 7, 11.5, ncol, 250, false, &ndisp, lx + 6, ny + 2, lx + bw - 6, ny + 26)
+    // Custom Skin save/clone/delete (single primary CTA on this tab)
+    nlbl := fi18n.tr(loc, "forge.skin_custom_hdr")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 370, 20, 11.5, th.fg_rgb, 245, true, &nlbl, lx, by + 370, lx + bw, by + 390)
+    draw_input_box(raster, fonts, th, lx, by + PRESET_NAME_Y, bw, 28, btn_r, &app.skin_name_buf, fi18n.tr(loc, "forge.skin_name_ph"), app.skin_name_focus, false)
 
     ly := by + PRESET_LIFE_Y
-    draw_studio_btn(raster, fonts, th, lx, ly, 100, 28, btn_r, true, fi18n.tr(app.locale, "forge.skin_save"))
-    draw_studio_btn(raster, fonts, th, lx + 106, ly, 92, 28, btn_r, false, fi18n.tr(app.locale, "forge.skin_clone"))
-    draw_studio_btn(raster, fonts, th, lx + 204, ly, 110, 28, btn_r, false, ".skin.xun")
+    draw_primary_btn(raster, fonts, th, lx, ly, 134, 28, btn_r, fi18n.tr(loc, "forge.skin_save"), true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 142, ly, 120, 28, btn_r, fi18n.tr(loc, "forge.skin_clone"), true, app.hover_x, app.hover_y)
     can_del := th.is_custom && app.active_skin_path().len > 0
-    d_bg := fcore.sel_i(can_del, fcore.blend_rgb(th.diag_err_rgb, th.surface_bg, 56), th.surface_bg)
-    d_fg := fcore.sel_i(can_del, th.diag_err_rgb, fcore.blend_rgb(th.muted_rgb, th.surface_bg, 100))
-    raster.fill_rounded_rect(lx + 320, ly, 76, 28, btn_r, d_bg)
-    raster.draw_rounded_border(lx + 320, ly, 76, 28, btn_r, fcore.sel_i(can_del, th.diag_err_rgb, bdr))
-    dt := fi18n.tr(app.locale, "forge.skin_delete")
-    dw := fonts.ui_text_width(11.0, &dt)
-    _ := fonts.draw_ui_text(raster, lx + 320 + (76 - dw) / 2, ly + 7, 11.0, d_fg, 245, can_del, &dt, lx + 322, ly, lx + 394, ly + 28)
+    del_w := bw - 270
+    del_hov := can_del && fcore.rect_contains(lx + 270, ly, del_w, 28, app.hover_x, app.hover_y)
+    d_bg := fcore.sel_i(can_del, fcore.blend_rgb(th.diag_err_rgb, th.surface_bg, fcore.sel_i(del_hov, 74, 44)), fcore.blend_rgb(th.surface_bg, th.canvas_bg, 195))
+    d_bdr := fcore.sel_i(can_del, fcore.blend_rgb(th.diag_err_rgb, bdr, 120), fcore.blend_rgb(bdr, th.surface_bg, 145))
+    d_fg := fcore.sel_i(can_del, th.diag_err_rgb, fcore.blend_rgb(th.muted_rgb, th.surface_bg, 155))
+    raster.fill_rounded_rect(lx + 270, ly, del_w, 28, btn_r, d_bg)
+    raster.draw_rounded_border(lx + 270, ly, del_w, 28, btn_r, d_bdr)
+    dt := fi18n.tr(loc, "forge.skin_delete")
+    dw := fonts.ui_text_width_styled(11.0, can_del, &dt)
+    _ := fonts.draw_ui_text_cy(raster, lx + 270 + (del_w - dw) / 2, ly, 28, 11.0, d_fg, fcore.sel_i(can_del, 250, 230), can_del, &dt, lx + 272, ly, lx + bw - 2, ly + 28)
 }
 
 fn render_subtab_palette(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp, lx int, by int, bw int) {
     th := &app.theme
     bdr := fcore.effective_border_rgb(th)
     btn_r := fcore.clamp_i(th.corner_radius, 2, 6)
+    loc := app.locale
 
     // 3 Color Groups (8 slots each = 24 editable tokens)
-    g0 := fi18n.tr(app.locale, "forge.skin_grp_chrome") + " (8)"
-    g1 := fi18n.tr(app.locale, "forge.skin_grp_editor") + " (8)"
-    g2 := fi18n.tr(app.locale, "forge.skin_grp_syntax") + " (8)"
-    draw_studio_btn(raster, fonts, th, lx, by, 128, 24, btn_r, app.skin_group == 0, g0)
-    draw_studio_btn(raster, fonts, th, lx + 134, by, 128, 24, btn_r, app.skin_group == 1, g1)
-    draw_studio_btn(raster, fonts, th, lx + 268, by, 128, 24, btn_r, app.skin_group == 2, g2)
+    grp_lbls := [
+        fi18n.tr(loc, "forge.skin_grp_chrome") + " (8)",
+        fi18n.tr(loc, "forge.skin_grp_editor") + " (8)",
+        fi18n.tr(loc, "forge.skin_grp_syntax") + " (8)"
+    ]
+    draw_seg_group(raster, fonts, th, lx, by, bw, 26, btn_r, &grp_lbls, app.skin_group, app.hover_x, app.hover_y)
 
     // 2x4 Spacious Slot Cards
     base_slot := app.skin_group * 8
     card_w := (bw - 10) / 2
     card_h := PAL_CARD_H
+    sw_bdr := fcore.blend_rgb(th.fg_rgb, bdr, 55)
     for k in 0:8 {
         si := base_slot + k
         col := k % 2
@@ -214,38 +217,33 @@ fn render_subtab_palette(raster $&plat.SwRaster, fonts $&frend.FontContext, app 
         sx := lx + col * (card_w + 10)
         sy := by + PAL_GRID_Y + row * (card_h + PAL_CARD_GAP)
         is_sel := app.skin_slot_idx == si
-        sbg := fcore.sel_i(is_sel, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 48), th.surface_bg)
-        sbdr := fcore.sel_i(is_sel, th.accent_rgb, bdr)
+        is_hov := !is_sel && fcore.rect_contains(sx, sy, card_w, card_h, app.hover_x, app.hover_y)
+        sbg := fcore.sel_i(is_sel, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 38), fcore.sel_i(is_hov, fcore.blend_rgb(th.fg_rgb, th.surface_bg, 18), th.surface_bg))
+        sbdr := fcore.sel_i(is_sel, fcore.blend_rgb(th.accent_rgb, bdr, 120), fcore.sel_i(is_hov, fcore.blend_rgb(th.fg_rgb, bdr, 72), bdr))
         raster.fill_rounded_rect(sx, sy, card_w, card_h, btn_r, sbg)
         raster.draw_rounded_border(sx, sy, card_w, card_h, btn_r, sbdr)
         sc := fcore.skin_get_slot(th, si)
-        raster.fill_circle(sx + 18, sy + 22, 10, bdr)
-        raster.fill_circle(sx + 18, sy + 22, 9, sc)
-        snm := fcore.skin_slot_label(si)
-        _ := fonts.draw_ui_text(raster, sx + 36, sy + 7, 11.5, th.fg_rgb, 250, is_sel, &snm, sx + 34, sy + 2, sx + card_w - 6, sy + 24)
+        raster.fill_circle(sx + 19, sy + card_h / 2, 10, sw_bdr)
+        raster.fill_circle(sx + 19, sy + card_h / 2, 9, sc)
+        snm := fi18n.tr_skin_slot(loc, si)
+        _ := fonts.draw_ui_text_cy(raster, sx + 37, sy + 6, 17, 11.5, th.fg_rgb, 250, is_sel, &snm, sx + 35, sy + 2, sx + card_w - 6, sy + 24)
         shx := fcore.format_hex_rgb(sc)
-        _ := fonts.draw_mono_text(raster, sx + 36, sy + 24, 10.5, th.muted_rgb, 235, false, &shx, sx + 34, sy + 20, sx + card_w - 6, sy + 42)
+        _ := fonts.draw_mono_text_cy(raster, sx + 37, sy + 24, 16, 10.5, th.muted_rgb, 235, false, &shx, sx + 35, sy + 22, sx + card_w - 6, sy + card_h - 2)
     }
 
-    raster.fill_rect(lx, by + 236, bw, 1, bdr)
+    raster.fill_rect(lx, by + 252, bw, 1, fcore.blend_rgb(bdr, th.elevated_bg, 155))
 
     // Selected Slot Controls: Swatch + HSL/RGB + Hex + Reset + Undo/Redo
     sel_rgb := fcore.skin_get_slot(th, app.skin_slot_idx)
     dy := by + PAL_CTRL_Y
     raster.fill_circle(lx + 11, dy + 13, 10, bdr)
     raster.fill_circle(lx + 11, dy + 13, 9, sel_rgb)
-    draw_studio_btn(raster, fonts, th, lx + 28, dy, 38, 26, btn_r, app.skin_hsl_mode, "HSL")
-    draw_studio_btn(raster, fonts, th, lx + 68, dy, 38, 26, btn_r, !app.skin_hsl_mode, "RGB")
-
-    hx_x := lx + 114
-    raster.fill_rounded_rect(hx_x, dy, 96, 26, btn_r, th.canvas_bg)
-    raster.draw_rounded_border(hx_x, dy, 96, 26, btn_r, fcore.sel_i(app.skin_hex_focus, th.accent_rgb, bdr))
-    hdisp := app.skin_hex_buf + fcore.sel_s(app.skin_hex_focus, "|", "")
-    _ := fonts.draw_mono_text(raster, hx_x + 10, dy + 6, 11.5, th.fg_rgb, 255, false, &hdisp, hx_x + 4, dy + 1, hx_x + 92, dy + 25)
-
-    draw_studio_btn(raster, fonts, th, lx + 216, dy, 54, 26, btn_r, false, fi18n.tr(app.locale, "forge.skin_reset_slot"))
-    draw_studio_btn(raster, fonts, th, lx + 278, dy, 56, 26, btn_r, app.skin_undo.len > 0, fi18n.tr(app.locale, "forge.skin_undo"))
-    draw_studio_btn(raster, fonts, th, lx + 340, dy, 56, 26, btn_r, app.skin_redo.len > 0, fi18n.tr(app.locale, "forge.skin_redo"))
+    mode_lbls := ["HSL", "RGB"]
+    draw_seg_group(raster, fonts, th, lx + 28, dy, 80, 26, btn_r, &mode_lbls, fcore.sel_i(app.skin_hsl_mode, 0, 1), app.hover_x, app.hover_y)
+    draw_input_box(raster, fonts, th, lx + 114, dy, 96, 26, btn_r, &app.skin_hex_buf, "#RRGGBB", app.skin_hex_focus, true)
+    draw_tonal_btn(raster, fonts, th, lx + 216, dy, 54, 26, btn_r, fi18n.tr(loc, "forge.skin_reset_slot"), true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 278, dy, 56, 26, btn_r, fi18n.tr(loc, "forge.skin_undo"), app.skin_undo.len > 0, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + 340, dy, bw - 340, 26, btn_r, fi18n.tr(loc, "forge.skin_redo"), app.skin_redo.len > 0, app.hover_x, app.hover_y)
 
     // 3 Dual-mode Sliders (HSL or RGB)
     if app.skin_hsl_mode {
@@ -253,110 +251,113 @@ fn render_subtab_palette(raster $&plat.SwRaster, fonts $&frend.FontContext, app 
         $hs := 0
         $hl := 0
         fcore.rgb_to_hsl(sel_rgb, $&hh, $&hs, $&hl)
-        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0, bw, "Hue", hh, 359, 0, 0, true, str(hh) + "°", sel_rgb)
-        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP, bw, "Sat", hs, 100, fcore.hsl_to_rgb(hh, 0, hl), fcore.hsl_to_rgb(hh, 100, hl), false, str(hs) + "%", sel_rgb)
-        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP * 2, bw, "Light", hl, 100, fcore.hsl_to_rgb(hh, hs, 8), fcore.hsl_to_rgb(hh, hs, 92), false, str(hl) + "%", sel_rgb)
+        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0, bw, fi18n.tr(loc, "forge.ch_hue"), hh, 359, 0, 0, true, str(hh) + "°", sel_rgb, app.hover_x, app.hover_y)
+        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP, bw, fi18n.tr(loc, "forge.ch_sat"), hs, 100, fcore.hsl_to_rgb(hh, 0, hl), fcore.hsl_to_rgb(hh, 100, hl), false, str(hs) + "%", sel_rgb, app.hover_x, app.hover_y)
+        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP * 2, bw, fi18n.tr(loc, "forge.ch_light"), hl, 100, fcore.hsl_to_rgb(hh, hs, 8), fcore.hsl_to_rgb(hh, hs, 92), false, str(hl) + "%", sel_rgb, app.hover_x, app.hover_y)
     } else {
         cr_v := (sel_rgb >> 16) & 255
         cg_v := (sel_rgb >> 8) & 255
         cb_v := sel_rgb & 255
-        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0, bw, "Red", cr_v, 255, fcore.rgb_pack(0, cg_v, cb_v), fcore.rgb_pack(255, cg_v, cb_v), false, str(cr_v), sel_rgb)
-        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP, bw, "Green", cg_v, 255, fcore.rgb_pack(cr_v, 0, cb_v), fcore.rgb_pack(cr_v, 255, cb_v), false, str(cg_v), sel_rgb)
-        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP * 2, bw, "Blue", cb_v, 255, fcore.rgb_pack(cr_v, cg_v, 0), fcore.rgb_pack(cr_v, cg_v, 255), false, str(cb_v), sel_rgb)
+        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0, bw, fi18n.tr(loc, "forge.ch_red"), cr_v, 255, fcore.rgb_pack(0, cg_v, cb_v), fcore.rgb_pack(255, cg_v, cb_v), false, str(cr_v), sel_rgb, app.hover_x, app.hover_y)
+        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP, bw, fi18n.tr(loc, "forge.ch_green"), cg_v, 255, fcore.rgb_pack(cr_v, 0, cb_v), fcore.rgb_pack(cr_v, 255, cb_v), false, str(cg_v), sel_rgb, app.hover_x, app.hover_y)
+        draw_slider_row(raster, fonts, th, lx, by + PAL_SLIDER_Y0 + PAL_SLIDER_STEP * 2, bw, fi18n.tr(loc, "forge.ch_blue"), cb_v, 255, fcore.rgb_pack(cr_v, cg_v, 0), fcore.rgb_pack(cr_v, cg_v, 255), false, str(cb_v), sel_rgb, app.hover_x, app.hover_y)
     }
 
-    // Quick Swatches
+    // Quick Swatches (symmetrically distributed across bw)
     sws := quick_color_swatches()
     sw_y := by + PAL_SWATCH_Y
     for i in 0:10 {
-        swx := lx + 15 + i * 40
+        swx := lx + 12 + (i * (bw - 24)) / 9
         scol := sws[i]
-        ring := fcore.sel_i(sel_rgb == scol, th.fg_rgb, bdr)
-        raster.fill_circle(swx, sw_y, 11, ring)
+        sw_hov := app.hover_x >= swx - 13 && app.hover_x <= swx + 13 && app.hover_y >= sw_y - 13 && app.hover_y <= sw_y + 13
+        ring := fcore.sel_i(sel_rgb == scol || sw_hov, th.fg_rgb, sw_bdr)
+        raster.fill_circle(swx, sw_y, fcore.sel_i(sw_hov, 12, 11), ring)
         raster.fill_circle(swx, sw_y, 10, scol)
     }
 
     // Quick Harmony / Invert
-    draw_studio_btn(raster, fonts, th, lx, by + PAL_HARM_Y, (bw - 8) / 2, 28, btn_r, false, fi18n.tr(app.locale, "forge.skin_harmonize"))
-    draw_studio_btn(raster, fonts, th, lx + (bw - 8) / 2 + 8, by + PAL_HARM_Y, (bw - 8) / 2, 28, btn_r, false, fi18n.tr(app.locale, "forge.skin_invert"))
+    hw := (bw - 8) / 2
+    draw_tonal_btn(raster, fonts, th, lx, by + PAL_HARM_Y, hw, 28, btn_r, fi18n.tr(loc, "forge.skin_harmonize"), true, app.hover_x, app.hover_y)
+    draw_tonal_btn(raster, fonts, th, lx + hw + 8, by + PAL_HARM_Y, bw - hw - 8, 28, btn_r, fi18n.tr(loc, "forge.skin_invert"), true, app.hover_x, app.hover_y)
 }
 
 fn render_subtab_surface(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp, lx int, by int, bw int) {
     th := &app.theme
     bdr := fcore.effective_border_rgb(th)
+    div_c := fcore.blend_rgb(bdr, th.elevated_bg, 155)
     btn_r := fcore.clamp_i(th.corner_radius, 2, 6)
+    loc := app.locale
 
     // Backdrop Style
-    bg_lbl := fi18n.tr(app.locale, "forge.skin_backdrop")
-    _ := fonts.draw_ui_text(raster, lx, by + 2, 11.0, th.fg_rgb, 245, true, &bg_lbl, lx, by, lx + bw, by + 20)
-    bgs := ["Solid", "Grad", "Dots", "Grid", "Image"]
-    for i in 0:5 {
-        draw_studio_btn(raster, fonts, th, lx + i * 80, by + SURF_BG_Y, 76, 24, btn_r, th.bg_style == i, bgs[i])
-    }
+    bg_lbl := fi18n.tr(loc, "forge.skin_backdrop")
+    _ := fonts.draw_ui_text_cy(raster, lx, by, 20, 11.5, th.fg_rgb, 245, true, &bg_lbl, lx, by, lx + bw, by + 20)
+    bgs := [
+        fi18n.tr(loc, "forge.opt_solid"),
+        fi18n.tr(loc, "forge.opt_grad"),
+        fi18n.tr(loc, "forge.opt_dots"),
+        fi18n.tr(loc, "forge.opt_grid"),
+        fi18n.tr(loc, "forge.opt_image")
+    ]
+    draw_seg_group(raster, fonts, th, lx, by + SURF_BG_Y, bw, 26, btn_r, &bgs, th.bg_style, app.hover_x, app.hover_y)
 
     // Backdrop Strength Slider
-    draw_slider_row(raster, fonts, th, lx, by + SURF_STR_Y, bw, fi18n.tr(app.locale, "forge.skin_strength"), th.bg_strength, 100, th.canvas_bg, th.accent_rgb, false, str(th.bg_strength) + "%", th.accent_rgb)
+    draw_slider_row(raster, fonts, th, lx, by + SURF_STR_Y, bw, fi18n.tr(loc, "forge.skin_strength"), th.bg_strength, 100, th.canvas_bg, th.accent_rgb, false, str(th.bg_strength) + "%", th.accent_rgb, app.hover_x, app.hover_y)
 
     // Wallpaper PNG Path
-    wl := fi18n.tr(app.locale, "forge.skin_bg_img")
-    _ := fonts.draw_ui_text(raster, lx, by + 84, 10.5, th.muted_rgb, 235, false, &wl, lx, by + 82, lx + bw, by + 98)
-    raster.fill_rounded_rect(lx, by + SURF_IMG_Y, 328, 24, btn_r, th.canvas_bg)
-    raster.draw_rounded_border(lx, by + SURF_IMG_Y, 328, 24, btn_r, fcore.sel_i(app.skin_bg_focus, th.accent_rgb, bdr))
-    $bdisp := app.skin_bg_buf + ""
-    bcol := fcore.sel_i(bdisp.len > 0, th.fg_rgb, th.muted_rgb)
-    if bdisp.len == 0 && !app.skin_bg_focus { bdisp = "path/to/wallpaper.png (Enter)" }
-    else if app.skin_bg_focus { bdisp = bdisp + "|" }
-    _ := fonts.draw_mono_text(raster, lx + 8, by + SURF_IMG_Y + 5, 10.5, bcol, 245, false, &bdisp, lx + 4, by + SURF_IMG_Y + 1, lx + 324, by + SURF_IMG_Y + 23)
-    draw_studio_btn(raster, fonts, th, lx + 334, by + SURF_IMG_Y, 62, 24, btn_r, false, "Clear")
+    wl := fi18n.tr(loc, "forge.skin_bg_img")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + 88, 18, 10.5, th.muted_rgb, 235, false, &wl, lx, by + 88, lx + bw, by + 106)
+    draw_input_box(raster, fonts, th, lx, by + SURF_IMG_Y, 328, 26, btn_r, &app.skin_bg_buf, fi18n.tr(loc, "forge.skin_img_ph"), app.skin_bg_focus, true)
+    has_bg := app.skin_bg_buf.len > 0 || th.bg_image.len > 0
+    draw_tonal_btn(raster, fonts, th, lx + 334, by + SURF_IMG_Y, bw - 334, 26, btn_r, fi18n.tr(loc, "forge.opt_clear"), has_bg, app.hover_x, app.hover_y)
 
-    raster.fill_rect(lx, by + 136, bw, 1, bdr)
+    raster.fill_rect(lx, by + 148, bw, 1, div_c)
 
     // Continuous Corner Radius Slider
-    draw_slider_row(raster, fonts, th, lx, by + SURF_RAD_Y, bw, fi18n.tr(app.locale, "forge.skin_radius"), th.corner_radius, 14, th.surface_bg, th.accent_rgb, false, str(th.corner_radius) + "px", th.accent_rgb)
+    draw_slider_row(raster, fonts, th, lx, by + SURF_RAD_Y, bw, fi18n.tr(loc, "forge.skin_radius"), th.corner_radius, 14, th.surface_bg, th.accent_rgb, false, str(th.corner_radius) + "px", th.accent_rgb, app.hover_x, app.hover_y)
 
-    // Material & Chrome Rows
-    tl := fi18n.tr(app.locale, "forge.skin_tabs")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_TABS_Y + 4, 11.0, th.muted_rgb, 235, false, &tl, lx, by + SURF_TABS_Y, lx + 56, by + SURF_TABS_Y + 22)
-    ts_lbls := ["Flat", "Pill", "Line", "Lifted"]
-    for i in 0:4 { draw_studio_btn(raster, fonts, th, lx + 60 + i * 85, by + SURF_TABS_Y, 81, 24, btn_r, th.tab_style == i, ts_lbls[i]) }
+    // Material & Chrome Rows (100% localized segmented controls)
+    tl := fi18n.tr(loc, "forge.skin_tabs")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_TABS_Y, 26, 11.0, th.muted_rgb, 235, false, &tl, lx, by + SURF_TABS_Y, lx + 56, by + SURF_TABS_Y + 26)
+    ts_lbls := [fi18n.tr(loc, "forge.opt_flat"), fi18n.tr(loc, "forge.opt_pill"), fi18n.tr(loc, "forge.opt_line"), fi18n.tr(loc, "forge.opt_lifted")]
+    draw_seg_group(raster, fonts, th, lx + 60, by + SURF_TABS_Y, bw - 60, 26, btn_r, &ts_lbls, th.tab_style, app.hover_x, app.hover_y)
 
-    dl := fi18n.tr(app.locale, "forge.skin_density")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_DENS_Y + 4, 11.0, th.muted_rgb, 235, false, &dl, lx, by + SURF_DENS_Y, lx + 56, by + SURF_DENS_Y + 22)
-    dn_lbls := ["Compact", "Normal", "Spacious"]
-    for i in 0:3 { draw_studio_btn(raster, fonts, th, lx + 60 + i * 114, by + SURF_DENS_Y, 108, 24, btn_r, th.density == i, dn_lbls[i]) }
+    dl := fi18n.tr(loc, "forge.skin_density")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_DENS_Y, 26, 11.0, th.muted_rgb, 235, false, &dl, lx, by + SURF_DENS_Y, lx + 56, by + SURF_DENS_Y + 26)
+    dn_lbls := [fi18n.tr(loc, "forge.opt_compact"), fi18n.tr(loc, "forge.opt_normal"), fi18n.tr(loc, "forge.opt_spacious")]
+    draw_seg_group(raster, fonts, th, lx + 60, by + SURF_DENS_Y, bw - 60, 26, btn_r, &dn_lbls, th.density, app.hover_x, app.hover_y)
 
-    al := fi18n.tr(app.locale, "forge.skin_actline")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_ACTLN_Y + 4, 11.0, th.muted_rgb, 235, false, &al, lx, by + SURF_ACTLN_Y, lx + 56, by + SURF_ACTLN_Y + 22)
-    al_lbls := ["Full", "Gutter", "Frame"]
-    for i in 0:3 { draw_studio_btn(raster, fonts, th, lx + 60 + i * 114, by + SURF_ACTLN_Y, 108, 24, btn_r, th.active_line_style == i, al_lbls[i]) }
+    al := fi18n.tr(loc, "forge.skin_actline")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_ACTLN_Y, 26, 11.0, th.muted_rgb, 235, false, &al, lx, by + SURF_ACTLN_Y, lx + 56, by + SURF_ACTLN_Y + 26)
+    al_lbls := [fi18n.tr(loc, "forge.opt_full"), fi18n.tr(loc, "forge.opt_gutter"), fi18n.tr(loc, "forge.opt_frame")]
+    draw_seg_group(raster, fonts, th, lx + 60, by + SURF_ACTLN_Y, bw - 60, 26, btn_r, &al_lbls, th.active_line_style, app.hover_x, app.hover_y)
 
-    bl := fi18n.tr(app.locale, "forge.skin_border")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_BDR_Y + 4, 11.0, th.muted_rgb, 235, false, &bl, lx, by + SURF_BDR_Y, lx + 56, by + SURF_BDR_Y + 22)
-    bc_lbls := ["Subtle", "Normal", "Crisp"]
-    for i in 0:3 { draw_studio_btn(raster, fonts, th, lx + 60 + i * 114, by + SURF_BDR_Y, 108, 24, btn_r, th.border_contrast == i, bc_lbls[i]) }
+    bl := fi18n.tr(loc, "forge.skin_border")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_BDR_Y, 26, 11.0, th.muted_rgb, 235, false, &bl, lx, by + SURF_BDR_Y, lx + 56, by + SURF_BDR_Y + 26)
+    bc_lbls := [fi18n.tr(loc, "forge.opt_subtle"), fi18n.tr(loc, "forge.opt_normal"), fi18n.tr(loc, "forge.opt_crisp")]
+    draw_seg_group(raster, fonts, th, lx + 60, by + SURF_BDR_Y, bw - 60, 26, btn_r, &bc_lbls, th.border_contrast, app.hover_x, app.hover_y)
 
-    gl := fi18n.tr(app.locale, "forge.skin_gutter")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_GUT_Y + 4, 11.0, th.muted_rgb, 235, false, &gl, lx, by + SURF_GUT_Y, lx + 56, by + SURF_GUT_Y + 22)
-    gt_lbls := ["Normal", "Minimal", "Accent"]
-    for i in 0:3 { draw_studio_btn(raster, fonts, th, lx + 60 + i * 114, by + SURF_GUT_Y, 108, 24, btn_r, th.gutter_style == i, gt_lbls[i]) }
+    gl := fi18n.tr(loc, "forge.skin_gutter")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_GUT_Y, 26, 11.0, th.muted_rgb, 235, false, &gl, lx, by + SURF_GUT_Y, lx + 56, by + SURF_GUT_Y + 26)
+    gt_lbls := [fi18n.tr(loc, "forge.opt_normal"), fi18n.tr(loc, "forge.opt_minimal"), fi18n.tr(loc, "forge.opt_accent")]
+    draw_seg_group(raster, fonts, th, lx + 60, by + SURF_GUT_Y, bw - 60, 26, btn_r, &gt_lbls, th.gutter_style, app.hover_x, app.hover_y)
 
-    sl := fi18n.tr(app.locale, "forge.skin_scrollbar")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_SCR_Y + 4, 11.0, th.muted_rgb, 235, false, &sl, lx, by + SURF_SCR_Y, lx + 56, by + SURF_SCR_Y + 22)
-    sb_lbls := ["Pill", "Thin", "Classic", "Hidden"]
-    for i in 0:4 { draw_studio_btn(raster, fonts, th, lx + 60 + i * 85, by + SURF_SCR_Y, 81, 24, btn_r, th.scrollbar_style == i, sb_lbls[i]) }
+    sl := fi18n.tr(loc, "forge.skin_scrollbar")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_SCR_Y, 26, 11.0, th.muted_rgb, 235, false, &sl, lx, by + SURF_SCR_Y, lx + 56, by + SURF_SCR_Y + 26)
+    sb_lbls := [fi18n.tr(loc, "forge.opt_pill"), fi18n.tr(loc, "forge.opt_thin"), fi18n.tr(loc, "forge.opt_classic"), fi18n.tr(loc, "forge.opt_hidden")]
+    draw_seg_group(raster, fonts, th, lx + 60, by + SURF_SCR_Y, bw - 60, 26, btn_r, &sb_lbls, th.scrollbar_style, app.hover_x, app.hover_y)
 
-    raster.fill_rect(lx, by + 378, bw, 1, bdr)
+    raster.fill_rect(lx, by + 404, bw, 1, div_c)
 
     // Sidebar Side + Studio Dock Mode
-    ss_l := fi18n.tr(app.locale, "forge.skin_sidebar_side")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_SIDE_Y + 4, 11.0, th.muted_rgb, 235, false, &ss_l, lx, by + SURF_SIDE_Y, lx + 94, by + SURF_SIDE_Y + 22)
-    draw_studio_btn(raster, fonts, th, lx + 100, by + SURF_SIDE_Y, 144, 24, btn_r, !app.cfg.sidebar_right, "Left")
-    draw_studio_btn(raster, fonts, th, lx + 252, by + SURF_SIDE_Y, 144, 24, btn_r, app.cfg.sidebar_right, "Right")
+    ss_l := fi18n.tr(loc, "forge.skin_sidebar_side")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_SIDE_Y, 26, 11.0, th.muted_rgb, 235, false, &ss_l, lx, by + SURF_SIDE_Y, lx + 94, by + SURF_SIDE_Y + 26)
+    ss_lbls := [fi18n.tr(loc, "forge.opt_left"), fi18n.tr(loc, "forge.opt_right")]
+    draw_seg_group(raster, fonts, th, lx + 100, by + SURF_SIDE_Y, bw - 100, 26, btn_r, &ss_lbls, fcore.sel_i(app.cfg.sidebar_right, 1, 0), app.hover_x, app.hover_y)
 
-    dm_l := fi18n.tr(app.locale, "forge.skin_dock_mode")
-    _ := fonts.draw_ui_text(raster, lx, by + SURF_DOCK_Y + 4, 11.0, th.muted_rgb, 235, false, &dm_l, lx, by + SURF_DOCK_Y, lx + 94, by + SURF_DOCK_Y + 22)
-    draw_studio_btn(raster, fonts, th, lx + 100, by + SURF_DOCK_Y, 144, 24, btn_r, app.cfg.studio_docked, "Docked")
-    draw_studio_btn(raster, fonts, th, lx + 252, by + SURF_DOCK_Y, 144, 24, btn_r, !app.cfg.studio_docked, "Floating")
+    dm_l := fi18n.tr(loc, "forge.skin_dock_mode")
+    _ := fonts.draw_ui_text_cy(raster, lx, by + SURF_DOCK_Y, 26, 11.0, th.muted_rgb, 235, false, &dm_l, lx, by + SURF_DOCK_Y, lx + 94, by + SURF_DOCK_Y + 26)
+    dm_lbls := [fi18n.tr(loc, "forge.opt_docked"), fi18n.tr(loc, "forge.opt_floating")]
+    draw_seg_group(raster, fonts, th, lx + 100, by + SURF_DOCK_Y, bw - 100, 26, btn_r, &dm_lbls, fcore.sel_i(app.cfg.studio_docked, 0, 1), app.hover_x, app.hover_y)
 }
 
 pub fn render_skin_studio_tab(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp, px int, py int, pw int, ph int) {
@@ -366,12 +367,16 @@ pub fn render_skin_studio_tab(raster $&plat.SwRaster, fonts $&frend.FontContext,
     bw := pw - STUDIO_PAD_X * 2
     cr := fcore.clamp_i(th.corner_radius, 3, 8)
     btn_r := fcore.clamp_i(th.corner_radius, 2, 6)
+    loc := app.locale
 
     // 3-Subtab Bar
     sub_y := py + STUDIO_SUBTAB_Y
-    draw_studio_btn(raster, fonts, th, lx, sub_y, 128, STUDIO_SUBTAB_H, btn_r, app.skin_subtab == 0, fi18n.tr(app.locale, "forge.skin_sub_presets"))
-    draw_studio_btn(raster, fonts, th, lx + 134, sub_y, 128, STUDIO_SUBTAB_H, btn_r, app.skin_subtab == 1, fi18n.tr(app.locale, "forge.skin_sub_palette"))
-    draw_studio_btn(raster, fonts, th, lx + 268, sub_y, 128, STUDIO_SUBTAB_H, btn_r, app.skin_subtab == 2, fi18n.tr(app.locale, "forge.skin_sub_surface"))
+    sub_lbls := [
+        fi18n.tr(loc, "forge.skin_sub_presets"),
+        fi18n.tr(loc, "forge.skin_sub_palette"),
+        fi18n.tr(loc, "forge.skin_sub_surface")
+    ]
+    draw_seg_group(raster, fonts, th, lx, sub_y, bw, STUDIO_SUBTAB_H, btn_r, &sub_lbls, app.skin_subtab, app.hover_x, app.hover_y)
 
     by := py + STUDIO_BODY_Y
     if app.skin_subtab == 0 {
@@ -382,11 +387,14 @@ pub fn render_skin_studio_tab(raster $&plat.SwRaster, fonts $&frend.FontContext,
         render_subtab_surface(raster, fonts, app, lx, by, bw)
     }
 
-    // Shared Footer
+    // Shared Footer: Edit Source + Save config.xun (primary ONLY on Palette/Surface; Presets already has Save Skin)
     fy := py + ph - STUDIO_FOOTER_OFF
     raster.fill_rect(lx, fy - 10, bw, 1, bdr)
-    draw_studio_btn(raster, fonts, th, lx, fy, 134, STUDIO_FOOTER_H, cr, true, fi18n.tr(app.locale, "forge.skin_save"))
-    draw_studio_btn(raster, fonts, th, lx + 142, fy, 124, STUDIO_FOOTER_H, cr, false, fi18n.tr(app.locale, "forge.skin_edit_src"))
-    sc_lbl := fcore.sel_s(app.prefs_saved_flash, fi18n.tr(app.locale, "forge.saved_ok"), fi18n.tr(app.locale, "forge.save_cfg"))
-    draw_studio_btn(raster, fonts, th, lx + 274, fy, 122, STUDIO_FOOTER_H, cr, app.prefs_saved_flash, sc_lbl)
+    draw_tonal_btn(raster, fonts, th, lx, fy, 150, STUDIO_FOOTER_H, cr, fi18n.tr(loc, "forge.skin_edit_src"), true, app.hover_x, app.hover_y)
+    sc_lbl := fcore.sel_s(app.prefs_saved_flash, fi18n.tr(loc, "forge.saved_ok"), fi18n.tr(loc, "forge.save_cfg"))
+    if app.skin_subtab == 0 {
+        draw_tonal_btn(raster, fonts, th, lx + 158, fy, bw - 158, STUDIO_FOOTER_H, cr, sc_lbl, true, app.hover_x, app.hover_y)
+    } else {
+        draw_primary_btn(raster, fonts, th, lx + 158, fy, bw - 158, STUDIO_FOOTER_H, cr, sc_lbl, true, app.hover_x, app.hover_y)
+    }
 }

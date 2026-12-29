@@ -6,6 +6,7 @@ pub const GROUP_DELETE = 2
 pub const GROUP_ATOM = 3
 
 pub struct EditOp {
+    pub op_id int
     pub offset int
     pub deleted string
     pub inserted string
@@ -20,6 +21,7 @@ pub struct EditHistory {
     pub undo_stack []EditOp
     pub redo_stack []EditOp
     pub max_ops int
+    pub next_op_id int
 }
 
 pub fn history_new(max_ops int) EditHistory {
@@ -28,8 +30,21 @@ pub fn history_new(max_ops int) EditHistory {
     << EditHistory{
         undo_stack: []EditOp{},
         redo_stack: []EditOp{},
-        max_ops: cap
+        max_ops: cap,
+        next_op_id: 1
     }
+}
+
+pub fn (h $&EditHistory) break_group() {
+    if h.undo_stack.len > 0 {
+        last_i := h.undo_stack.len - 1
+        h.undo_stack[last_i].group_kind = GROUP_ATOM
+    }
+}
+
+pub fn (h &EditHistory) top_undo_id() int {
+    if h.undo_stack.len == 0 { << 0 }
+    << h.undo_stack[h.undo_stack.len - 1].op_id
 }
 
 fn is_non_ws_single_char(s &string) bool {
@@ -40,6 +55,8 @@ fn is_non_ws_single_char(s &string) bool {
 
 pub fn (h $&EditHistory) record(op EditOp) {
     h.redo_stack = []EditOp{}
+    new_id := h.next_op_id
+    h.next_op_id += 1
     if op.group_kind == GROUP_INSERT && h.undo_stack.len > 0 {
         last_i := h.undo_stack.len - 1
         p_grp := h.undo_stack[last_i].group_kind
@@ -55,6 +72,7 @@ pub fn (h $&EditHistory) record(op EditOp) {
            p_ins.len < 64 &&
            p_off + p_ins.len == op.offset {
             h.undo_stack[last_i] = EditOp{
+                op_id: new_id,
                 offset: p_off,
                 deleted: "",
                 inserted: p_ins + op.inserted,
@@ -82,6 +100,7 @@ pub fn (h $&EditHistory) record(op EditOp) {
            p_del.len < 64 &&
            op.offset + op.deleted.len == p_off {
             h.undo_stack[last_i] = EditOp{
+                op_id: new_id,
                 offset: op.offset,
                 deleted: op.deleted + p_del,
                 inserted: "",
@@ -94,13 +113,24 @@ pub fn (h $&EditHistory) record(op EditOp) {
             <<
         }
     }
-    h.undo_stack.push(op)
+    h.undo_stack.push(EditOp{
+        op_id: new_id,
+        offset: op.offset,
+        deleted: op.deleted,
+        inserted: op.inserted,
+        before_anchor: op.before_anchor,
+        before_head: op.before_head,
+        after_anchor: op.after_anchor,
+        after_head: op.after_head,
+        group_kind: op.group_kind
+    })
     if h.undo_stack.len > h.max_ops {
         $trimmed := []EditOp{}
         drop := h.undo_stack.len - h.max_ops
         for i in drop:h.undo_stack.len {
             e := &h.undo_stack[i]
             trimmed.push(EditOp{
+                op_id: e.op_id,
                 offset: e.offset,
                 deleted: e.deleted + "",
                 inserted: e.inserted + "",
@@ -122,6 +152,7 @@ pub fn (h $&EditHistory) clear() {
 
 fn clone_op(e &EditOp) EditOp {
     << EditOp{
+        op_id: e.op_id,
         offset: e.offset,
         deleted: e.deleted + "",
         inserted: e.inserted + "",

@@ -1,0 +1,142 @@
+@forge/render
+
+fcore #forge/core
+ftext #forge/text
+
+pub struct WrapSeg {
+    pub byte_start int
+    pub byte_end int
+    pub vcol_start int
+}
+
+pub fn wrap_col_limit_for_sb(
+    vp &EditorViewport,
+    cfg &fcore.ForgeConfig,
+    sb_visible bool,
+    line_count int,
+    cw int
+) int {
+    sb_w := fcore.sel_i(sb_visible, SCROLLBAR_W, 0)
+    gw := gutter_width(cfg, line_count, cw)
+    mm_w := minimap_width(cfg, vp.w)
+    $dcw := fcore.max_i(6, cw)
+    if dcw <= 0 { dcw = 6 }
+    avail := vp.w - gw - mm_w - sb_w - vp_pad_x(vp) - 4
+    << fcore.max_i(16, avail / dcw)
+}
+
+pub fn wrap_col_limit(
+    vp &EditorViewport,
+    cfg &fcore.ForgeConfig,
+    th &fcore.EditorTheme,
+    line_count int,
+    cw int
+) int {
+    << wrap_col_limit_for_sb(vp, cfg, th.scrollbar_style != fcore.SCROLLBAR_HIDDEN, line_count, cw)
+}
+
+pub fn compute_line_wrap_segs(ln &string, tab_sz int, max_cols int) []WrapSeg {
+    if ln.len == 0 {
+        << [WrapSeg{byte_start: 0, byte_end: 0, vcol_start: 0}]
+    }
+    $ts := fcore.clamp_i(tab_sz, 1, 16)
+    if ts <= 0 { ts = 4 }
+    lim := fcore.max_i(8, max_cols)
+    $segs := []WrapSeg{}
+    $seg_start := 0
+    $seg_vcol0 := 0
+    $seg_cols := 0
+    $vcol := 0
+    $last_brk_byte := -1
+    $last_brk_vcol := 0
+    $pos := 0
+    while pos < ln.len {
+        $step := 1
+        cp := fcore.utf8_decode_at(ln, pos, $&step)
+        if step <= 0 { <- }
+        dw := fcore.sel_i(cp == 9, ts - (vcol % ts), fcore.cp_display_width(cp))
+        if seg_cols > 0 && seg_cols + dw > lim {
+            if last_brk_byte > seg_start && last_brk_vcol - seg_vcol0 >= lim / 2 {
+                segs.push(WrapSeg{byte_start: seg_start, byte_end: last_brk_byte, vcol_start: seg_vcol0})
+                seg_start = last_brk_byte
+                seg_vcol0 = last_brk_vcol
+                seg_cols = vcol - last_brk_vcol
+                last_brk_byte = -1
+                if seg_cols > 0 && seg_cols + dw > lim {
+                    segs.push(WrapSeg{byte_start: seg_start, byte_end: pos, vcol_start: seg_vcol0})
+                    seg_start = pos
+                    seg_vcol0 = vcol
+                    seg_cols = 0
+                }
+            } else {
+                segs.push(WrapSeg{byte_start: seg_start, byte_end: pos, vcol_start: seg_vcol0})
+                seg_start = pos
+                seg_vcol0 = vcol
+                seg_cols = 0
+                last_brk_byte = -1
+            }
+        }
+        pos += step
+        vcol += dw
+        seg_cols += dw
+        if cp == 32 || cp == 9 {
+            last_brk_byte = pos
+            last_brk_vcol = vcol
+        }
+    }
+    segs.push(WrapSeg{byte_start: seg_start, byte_end: ln.len, vcol_start: seg_vcol0})
+    << segs
+}
+
+pub fn line_seg_vcol(ln &string, seg_start int, byte_pos int, tab_sz int) int {
+    if byte_pos <= seg_start || seg_start >= ln.len { << 0 }
+    sub_end := fcore.min_i(ln.len, byte_pos)
+    sub := (*ln)[seg_start:sub_end]
+    << fcore.line_visual_col(&sub, sub.len, tab_sz)
+}
+
+pub fn caret_visual_row_col(
+    doc &ftext.TextDocument,
+    cfg &fcore.ForgeConfig,
+    th &fcore.EditorTheme,
+    vp &EditorViewport,
+    cw int,
+    scroll_y int,
+    pr int,
+    pc int,
+    out_vrow $&int,
+    out_vcol $&int
+) {
+    if !cfg.word_wrap {
+        *out_vrow = pr - scroll_y
+        ln := doc.line_text(pr)
+        *out_vcol = fcore.line_visual_col(&ln, pc, cfg.tab_size)
+        <<
+    }
+    if pr < scroll_y {
+        *out_vrow = -1
+        *out_vcol = 0
+        <<
+    }
+    tab_sz := fcore.clamp_i(cfg.tab_size, 1, 16)
+    wrap_cols := wrap_col_limit(vp, cfg, th, doc.line_count(), cw)
+    $vrow := 0
+    $li := scroll_y
+    while li < pr {
+        ln := doc.line_text(li)
+        segs := compute_line_wrap_segs(&ln, tab_sz, wrap_cols)
+        vrow += segs.len
+        li += 1
+    }
+    pln := doc.line_text(pr)
+    psegs := compute_line_wrap_segs(&pln, tab_sz, wrap_cols)
+    $found := psegs.len - 1
+    for si in 0:psegs.len {
+        if pc >= psegs[si].byte_start && (pc < psegs[si].byte_end || si == psegs.len - 1) {
+            found = si
+            <-
+        }
+    }
+    *out_vrow = vrow + found
+    *out_vcol = line_seg_vcol(&pln, psegs[found].byte_start, pc, tab_sz)
+}

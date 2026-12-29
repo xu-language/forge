@@ -85,6 +85,90 @@ pub fn platform_ensure_dir(dir string) bool {
     << true
 }
 
+pub fn platform_expand_path(path &string) string {
+    if xu_target_os() == PLAT_XUOS || path.len == 0 { << *path + "" }
+    if *path == "~" {
+        home := os.getenv("HOME")
+        if home.len > 0 { << home }
+        << *path + ""
+    }
+    if fcore.starts_with(path, "~/") {
+        home := os.getenv("HOME")
+        if home.len > 0 { << home + (*path)[1 : path.len] }
+    }
+    << *path + ""
+}
+
+pub fn platform_active_config_path() string {
+    if xu_target_os() == PLAT_XUOS { << "/tmp/config.xun" }
+    dir := platform_data_dir()
+    name := "config.xun"
+    << plat_join_path(&dir, &name)
+}
+
+fn strip_font_key(s &string) string {
+    $out := ""
+    low := fcore.to_lower_ascii(s)
+    for i in 0:low.len {
+        c := low[i] & 255
+        if c != 32 && c != 45 && c != 95 { out.push_byte(c) }
+    }
+    << out
+}
+
+fn scan_font_dir_match(dir &string, needle &string, out_fallback $&string) string {
+    if dir.len == 0 || !fs_is_dir(dir) { << "" }
+    ents := fs_list_dir(dir)
+    for i in 0:ents.len {
+        if ents[i].is_dir { -> }
+        nm := ents[i].name + ""
+        low := fcore.to_lower_ascii(&nm)
+        if !fcore.ends_with(&low, ".ttf") { -> }
+        stem := low[0 : low.len - 4]
+        key := strip_font_key(&stem)
+        if fcore.index_of(&key, *needle + "", 0) < 0 { -> }
+        full := plat_join_path(dir, &nm)
+        is_var := fcore.index_of(&key, "bold", 0) >= 0 || fcore.index_of(&key, "italic", 0) >= 0 || fcore.index_of(&key, "oblique", 0) >= 0
+        if !is_var { << full }
+        if out_fallback.len == 0 { *out_fallback = full }
+    }
+    << ""
+}
+
+pub fn platform_resolve_font_family(family &string) string {
+    tr := strings.trim_space(family)
+    low := fcore.to_lower_ascii(&tr)
+    if low.len == 0 || low == "default" || low == "jetbrains mono" || low == "jetbrainsmono" {
+        << ""
+    }
+    if fcore.ends_with(&low, ".ttf") || fcore.ends_with(&low, ".otf") {
+        << platform_expand_path(&tr)
+    }
+    os_id := xu_target_os()
+    $dirs := []string{}
+    if os_id == PLAT_MACOS {
+        home := os.getenv("HOME")
+        dirs = ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts"]
+        if home.len > 0 { dirs.push(home + "/Library/Fonts") }
+    } else if os_id == PLAT_LINUX {
+        home := os.getenv("HOME")
+        dirs = ["/usr/share/fonts/truetype", "/usr/share/fonts"]
+        if home.len > 0 { dirs.push(home + "/.local/share/fonts") }
+    } else if os_id == PLAT_WINDOWS {
+        dirs = ["C:\\Windows\\Fonts"]
+    } else {
+        << ""
+    }
+    needle := strip_font_key(&low)
+    if needle.len == 0 { << "" }
+    $fallback := ""
+    for i in 0:dirs.len {
+        hit := scan_font_dir_match(&dirs[i], &needle, $&fallback)
+        if hit.len > 0 { << hit }
+    }
+    << fallback
+}
+
 pub fn platform_load_config() fcore.ForgeConfig {
     dir := platform_data_dir()
     name := "config.xun"

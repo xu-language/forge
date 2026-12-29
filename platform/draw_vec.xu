@@ -17,15 +17,26 @@ pub fn (r $&SwRaster) draw_vec_sidebar(x int, y int, rgb int, filled bool) {
 
 pub fn (r $&SwRaster) draw_vec_close(cx int, cy int, half int, rgb int) {
     h := fcore.clamp_i(half, 2, 6)
-    $d := -h
-    while d <= h {
-        r.put_pixel_blend(cx + d, cy + d, rgb, 240)
-        r.put_pixel_blend(cx + d, cy - d, rgb, 240)
-        if d > -h && d < h {
-            r.put_pixel_blend(cx + d + 1, cy + d, rgb, 90)
-            r.put_pixel_blend(cx + d + 1, cy - d, rgb, 90)
+    $dy := -h
+    while dy <= h {
+        $ady := dy
+        if ady < 0 { ady = -ady }
+        $dx := -h
+        while dx <= h {
+            $adx := dx
+            if adx < 0 { adx = -adx }
+            $u := dx - dy
+            if u < 0 { u = -u }
+            $v := dx + dy
+            if v < 0 { v = -v }
+            if u == 0 || v == 0 {
+                r.put_pixel_blend(cx + dx, cy + dy, rgb, fcore.sel_i(adx == h && ady == h, 210, 235))
+            } else if u == 1 || v == 1 {
+                r.put_pixel_blend(cx + dx, cy + dy, rgb, fcore.sel_i(u == 1 && v == 1, 64, 48))
+            }
+            dx += 1
         }
-        d += 1
+        dy += 1
     }
 }
 
@@ -53,6 +64,16 @@ pub fn (r $&SwRaster) draw_vec_chevron_down(x int, y int, rgb int) {
     r.put_pixel_blend(x + 4, y + 3, rgb, 245)
     r.put_pixel_blend(x + 5, y + 2, rgb, 235)
     r.put_pixel_blend(x + 6, y + 1, rgb, 220)
+}
+
+pub fn (r $&SwRaster) draw_vec_chevron_up(x int, y int, rgb int) {
+    r.put_pixel_blend(x, y + 4, rgb, 220)
+    r.put_pixel_blend(x + 1, y + 3, rgb, 235)
+    r.put_pixel_blend(x + 2, y + 2, rgb, 245)
+    r.put_pixel_blend(x + 3, y + 1, rgb, 255)
+    r.put_pixel_blend(x + 4, y + 2, rgb, 245)
+    r.put_pixel_blend(x + 5, y + 3, rgb, 235)
+    r.put_pixel_blend(x + 6, y + 4, rgb, 220)
 }
 
 pub fn (r $&SwRaster) draw_vec_check(x int, y int, rgb int) {

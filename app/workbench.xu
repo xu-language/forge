@@ -14,6 +14,7 @@ pub struct SidebarNode {
     pub path string
     pub name string
     pub is_dir bool
+    pub size int
     pub depth int
     pub expanded bool
 }
@@ -56,9 +57,18 @@ pub struct ForgeApp {
     pub quick_query string
     pub quick_sel int
     pub workspace_files []string
+    pub workspace_sizes []int
     pub palette_open bool
     pub palette_query string
     pub palette_sel int
+    pub save_as_open bool
+    pub save_as_buf string
+    pub save_as_enc int
+    pub save_as_crlf bool
+    pub confirm_mode int
+    pub confirm_tab_idx int
+    pub pending_close_after_save int
+    pub pending_quit_after_save bool
     pub prefs_open bool
     pub prefs_tab int
     pub prefs_saved_flash bool
@@ -87,12 +97,16 @@ pub struct ForgeApp {
     pub tick_count int
     pub needs_full_redraw bool
     pub request_exit bool
+    pub request_minimize bool
+    pub request_toggle_max bool
+    pub window_focused bool
+    pub last_title_click_tick int
     pub note_seq int
     pub boot_ipc_ok bool
     pub ipc_clip string
 }
 
-fn collect_workspace_files(dir &string, depth int, out $&[]string) {
+fn collect_workspace_files(dir &string, depth int, out $&[]string, out_sz $&[]int) {
     if depth > 4 || out.len >= 320 { << }
     ents := plat.fs_list_dir(dir)
     for i in 0:ents.len {
@@ -101,9 +115,10 @@ fn collect_workspace_files(dir &string, depth int, out $&[]string) {
         if fcore.is_sensitive_path_hidden(&nm) { -> }
         full := plat.plat_join_path(dir, &nm)
         if ents[i].is_dir {
-            collect_workspace_files(&full, depth + 1, out)
+            collect_workspace_files(&full, depth + 1, out, out_sz)
         } else {
             out.push(fcore.normalize_rel_path(&full))
+            out_sz.push(ents[i].size)
         }
     }
 }
@@ -150,9 +165,18 @@ pub fn app_new(w int, h int, cfg fcore.ForgeConfig, root_dir string) ForgeApp {
         quick_query: "",
         quick_sel: 0,
         workspace_files: []string{},
+        workspace_sizes: []int{},
         palette_open: false,
         palette_query: "",
         palette_sel: 0,
+        save_as_open: false,
+        save_as_buf: "",
+        save_as_enc: fcore.ENC_UTF8,
+        save_as_crlf: false,
+        confirm_mode: 0,
+        confirm_tab_idx: -1,
+        pending_close_after_save: -1,
+        pending_quit_after_save: false,
         prefs_open: false,
         prefs_tab: 0,
         prefs_saved_flash: false,
@@ -181,7 +205,11 @@ pub fn app_new(w int, h int, cfg fcore.ForgeConfig, root_dir string) ForgeApp {
         tick_count: 0,
         needs_full_redraw: true,
         request_exit: false,
-        note_seq: 1,
+        request_minimize: false,
+        request_toggle_max: false,
+        window_focused: true,
+        last_title_click_tick: -100,
+        note_seq: 0,
         boot_ipc_ok: false,
         ipc_clip: ""
     }
@@ -307,12 +335,14 @@ pub fn (a $&ForgeApp) refresh_sidebar() {
             path: fcore.normalize_rel_path(&full),
             name: nm,
             is_dir: ents[i].is_dir,
+            size: ents[i].size,
             depth: 0,
             expanded: false
         })
     }
     a.workspace_files = []string{}
-    collect_workspace_files(&a.root_dir, 0, $&a.workspace_files)
+    a.workspace_sizes = []int{}
+    collect_workspace_files(&a.root_dir, 0, $&a.workspace_files, $&a.workspace_sizes)
 }
 
 pub fn (a $&ForgeApp) toggle_sidebar_dir(idx int) {
@@ -340,6 +370,7 @@ pub fn (a $&ForgeApp) toggle_sidebar_dir(idx int) {
                 path: fcore.normalize_rel_path(&full),
                 name: nm,
                 is_dir: ents[i].is_dir,
+                size: ents[i].size,
                 depth: dir_d + 1,
                 expanded: false
             })
@@ -371,6 +402,14 @@ pub fn (a $&ForgeApp) open_file(path string, line_1b int, col_1b int, fonts &fre
     if a.find_open && a.find_query.len > 0 {
         pane.refresh_search(&a.find_query, &a.search_opts)
     }
+    if a.panes.len == 1 && a.panes[0].doc.is_untitled && !a.panes[0].doc.dirty && a.panes[0].doc.table.total_len == 0 {
+        a.panes = [pane]
+        a.active_pane = 0
+        a.split_pane = 0
+        a.focused_side = 0
+        a.needs_full_redraw = true
+        <<
+    }
     a.panes.push(pane)
     idx := a.panes.len - 1
     if a.split_open && a.focused_side == 1 { a.split_pane = idx }
@@ -381,10 +420,12 @@ pub fn (a $&ForgeApp) open_file(path string, line_1b int, col_1b int, fonts &fre
 pub fn (a $&ForgeApp) new_xu_file() {
     a.note_seq += 1
     dir := fcore.sel_s(plat.platform_is_xuos(), "/tmp", a.root_dir + "")
-    name := "untitled_" + str(a.note_seq) + ".xu"
+    name := "untitled_" + str(a.note_seq) + ".txt"
     fp := plat.plat_join_path(&dir, &name)
     norm := fcore.normalize_rel_path(&fp)
-    doc := ftext.doc_default_hello_xu(norm + "", fsyn.LANG_XU)
+    empty := ""
+    $doc := ftext.doc_from_string(norm + "", &empty, fsyn.LANG_PLAIN)
+    doc.is_untitled = true
     pane := fedit.editor_pane_new(doc)
     a.panes.push(pane)
     idx := a.panes.len - 1
@@ -396,17 +437,11 @@ pub fn (a $&ForgeApp) new_xu_file() {
 
 pub fn (a $&ForgeApp) close_tab(idx int) {
     if a.panes.len == 0 || idx < 0 || idx >= a.panes.len { << }
-    if a.panes.len == 1 {
-        a.new_xu_file()
+    if a.panes[idx].doc.dirty {
+        a.prompt_close_tab(idx)
+        <<
     }
-    $next := []fedit.EditorPane{}
-    for i in 0:a.panes.len {
-        if i != idx { next.push(fedit.editor_pane_clone(&a.panes[i])) }
-    }
-    a.panes = next
-    if a.active_pane >= a.panes.len { a.active_pane = a.panes.len - 1 }
-    if a.split_pane >= a.panes.len { a.split_pane = a.panes.len - 1 }
-    a.needs_full_redraw = true
+    a.force_close_tab(idx)
 }
 
 pub fn (a $&ForgeApp) save_active() {
@@ -416,6 +451,10 @@ pub fn (a $&ForgeApp) save_active() {
         a.show_toast(fi18n.tr(a.locale, "forge.btn_save"), fi18n.tr(a.locale, "forge.status_ro"))
         <<
     }
+    if a.panes[pi].doc.is_untitled {
+        a.open_save_as_modal()
+        <<
+    }
     path := a.panes[pi].doc.path + ""
     if plat.platform_is_xuos() && !fcore.starts_with(&path, "/tmp/") && !fcore.starts_with(&path, "/Volumes/NVMe/") && !fcore.starts_with(&path, "/Volumes/SATA/") {
         a.panes[pi].diag_ok = false
@@ -423,7 +462,10 @@ pub fn (a $&ForgeApp) save_active() {
         a.show_toast(fi18n.tr(a.locale, "forge.btn_save"), fi18n.tr(a.locale, "forge.status_ro"))
         <<
     }
-    data := a.panes[pi].doc.serialize_for_save(a.cfg.trim_trailing_whitespace, a.cfg.final_newline)
+    $gbk_tbl := ""
+    enc := a.panes[pi].doc.encoding
+    if enc == fcore.ENC_GBK { gbk_tbl = plat.platform_read_asset_bytes("gbk_u16.bin") }
+    data := a.panes[pi].doc.serialize_encoded_for_save(a.cfg.trim_trailing_whitespace, a.cfg.final_newline, &gbk_tbl)
     if !plat.atomic_write_file(path + "", data) {
         a.panes[pi].diag_ok = false
         a.panes[pi].diag_summary = "Save failed: " + path
@@ -432,10 +474,13 @@ pub fn (a $&ForgeApp) save_active() {
     }
     a.panes[pi].doc.mark_saved()
     a.panes[pi].refresh_analysis()
+    a.update_sidebar_file_size(&path, data.len)
     if fcore.is_skin_file(&path) {
         a.hot_reload_skin_file(&path, &data)
+    } else if fcore.path_basename(&path) == "config.xun" {
+        a.hot_reload_config_file(&data)
     } else {
-        a.show_toast(fi18n.tr(a.locale, "forge.status_saved"), fcore.path_basename(&path))
+        a.show_toast(fi18n.tr(a.locale, "forge.status_saved"), fcore.path_basename(&path) + " · " + fcore.format_file_size(data.len))
     }
     a.needs_full_redraw = true
 }
@@ -496,12 +541,76 @@ pub fn (a $&ForgeApp) toggle_split() {
     a.needs_full_redraw = true
 }
 
+pub fn (a $&ForgeApp) open_find_bar(with_replace bool) {
+    a.find_open = true
+    a.replace_open = with_replace
+    a.find_focus = 0
+    a.goto_open = false
+    pi := a.active_pane_index()
+    if pi >= 0 {
+        if a.panes[pi].doc.has_selection() {
+            sel := a.panes[pi].doc.selected_text()
+            if sel.len >= 1 && sel.len <= 120 && fcore.index_of_byte(&sel, 10, 0) < 0 && fcore.index_of_byte(&sel, 13, 0) < 0 {
+                a.find_query = sel
+            }
+        }
+        if a.find_query.len > 0 {
+            a.panes[pi].refresh_search(&a.find_query, &a.search_opts)
+        }
+    }
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) open_palette_with_query(init_q string) {
+    a.palette_open = true
+    a.palette_query = init_q
+    a.palette_sel = 0
+    a.quick_open = false
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) toggle_active_eol() {
+    pi := a.active_pane_index()
+    if pi < 0 { << }
+    a.panes[pi].doc.crlf = !a.panes[pi].doc.crlf
+    a.panes[pi].doc.mark_meta_dirty()
+    mode := fcore.sel_s(a.panes[pi].doc.crlf, "CRLF", "LF")
+    a.show_toast(fi18n.tr(a.locale, "forge.eol_lbl"), mode)
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) cycle_indent_preset() {
+    if a.cfg.insert_spaces && a.cfg.tab_size == 2 {
+        a.cfg.tab_size = 4
+    } else if a.cfg.insert_spaces {
+        a.cfg.insert_spaces = false
+        a.cfg.tab_size = 4
+    } else {
+        a.cfg.insert_spaces = true
+        a.cfg.tab_size = 2
+    }
+    lbl := fcore.sel_s(a.cfg.insert_spaces, fi18n.tr(a.locale, "forge.status_spaces"), fi18n.tr(a.locale, "forge.status_tab")) + str(a.cfg.tab_size)
+    a.show_toast(fi18n.tr(a.locale, "forge.indent_lbl"), lbl)
+    a.needs_full_redraw = true
+}
+
 pub fn (a $&ForgeApp) set_theme_by_name(name string) {
     _ := a.apply_skin_by_id_or_path(name)
 }
 
 pub fn (a $&ForgeApp) apply_profile(name string) bool {
-    if !fcore.apply_profile_to_config($&a.cfg, &name) { << false }
+    ov_bak := fcore.skin_overrides_clone(&a.cfg.skin_ov)
+    if a.cfg.lock_skin_geometry {
+        a.snapshot_theme_geometry()
+        a.clear_color_overrides_only()
+    } else {
+        a.clear_skin_overrides()
+    }
+    if !fcore.apply_profile_to_config($&a.cfg, &name) {
+        a.cfg.skin_ov = ov_bak
+        fcore.config_sync_legacy_slots($&a.cfg)
+        << false
+    }
     a.refresh_effective_theme()
     a.sidebar_open = a.cfg.show_sidebar && a.cfg.chrome_style != fcore.CHROME_ZEN
     a.needs_full_redraw = true
@@ -531,14 +640,14 @@ pub fn (a $&ForgeApp) layout(w int, h int) {
     ed_w := a.editor_area_w()
     ed_h := fcore.max_i(120, a.height - top_h - bot_h - out_h)
 
-    $px := 14
-    $py := 8
+    $px := 16
+    $py := 10
     if a.theme.density == fcore.DENSITY_COMPACT {
         px = 10
-        py = 5
+        py = 6
     } else if a.theme.density == fcore.DENSITY_SPACIOUS {
-        px = 20
-        py = 12
+        px = 22
+        py = 14
     }
 
     if a.panes.len == 0 { << }
@@ -563,7 +672,7 @@ pub fn (a $&ForgeApp) tick() bool {
         a.toast_ticks -= 1
         if a.toast_ticks == 0 { dirty = true }
     }
-    if a.cfg.cursor_blink {
+    if a.cfg.cursor_blink && a.window_focused {
         a.blink_tick += 1
         if a.blink_tick >= 65 {
             a.blink_tick = 0
@@ -575,4 +684,104 @@ pub fn (a $&ForgeApp) tick() bool {
         dirty = true
     }
     << dirty
+}
+
+pub fn (a &ForgeApp) ime_caret_rect(fonts $&frend.FontContext, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    if a.save_as_open {
+        $sx := 0
+        $sy := 0
+        $sw := 0
+        $sh := 0
+        save_as_modal_bounds(a.width, a.height, $&sx, $&sy, $&sw, $&sh)
+        tw := fonts.ui_text_width(11.0, &a.save_as_buf)
+        *out_x = fcore.clamp_i(sx + 24 + tw, sx + 20, sx + sw - 24)
+        *out_y = sy + 74
+        *out_w = 2
+        *out_h = 18
+        <<
+    }
+    if a.palette_open || a.quick_open {
+        $px := 0
+        $py := 0
+        $pw := 0
+        $ph := 0
+        modal_bounds(a.width, a.height, $&px, $&py, $&pw, $&ph)
+        q := fcore.sel_s(a.palette_open, "> " + a.palette_query, a.quick_query + "")
+        tw := fonts.ui_text_width(12.0, &q)
+        *out_x = fcore.clamp_i(px + 22 + tw, px + 16, px + pw - 20)
+        *out_y = py + 50
+        *out_w = 2
+        *out_h = 18
+        <<
+    }
+    if a.find_open && a.find_focus >= 0 {
+        $bx := 0
+        $by := 0
+        $bw := 0
+        find_bar_origin(a, $&bx, $&by, $&bw)
+        ry := fcore.sel_i(a.find_focus == 1 && a.replace_open, by + 48, by + 13)
+        q := fcore.sel_s(a.find_focus == 1 && a.replace_open, a.replace_query + "", a.find_query + "")
+        tw := fonts.ui_text_width(11.0, &q)
+        *out_x = fcore.clamp_i(bx + 38 + tw, bx + 34, bx + bw - 80)
+        *out_y = ry
+        *out_w = 2
+        *out_h = 18
+        <<
+    }
+    if a.goto_open {
+        work_right := a.width - a.effective_studio_dock_w()
+        gx0 := fcore.max_i(12, work_right - 296)
+        gy0 := a.chrome_top_height() + 14
+        tw := fonts.ui_text_width(11.0, &a.goto_buf)
+        *out_x = gx0 + 84 + tw
+        *out_y = gy0
+        *out_w = 2
+        *out_h = 18
+        <<
+    }
+    if a.is_studio_text_focused() {
+        $px := 0
+        $py := 0
+        $pw := 0
+        $ph := 0
+        prefs_panel_bounds_for_app(a, $&px, $&py, $&pw, $&ph)
+        lx := px + STUDIO_PAD_X
+        by := py + STUDIO_BODY_Y
+        if a.skin_name_focus {
+            *out_x = lx + 10 + fonts.ui_text_width(11.5, &a.skin_name_buf)
+            *out_y = by + PRESET_NAME_Y + 6
+        } else if a.skin_bg_focus {
+            *out_x = lx + 8 + fonts.ui_text_width(11.0, &a.skin_bg_buf)
+            *out_y = by + SURF_IMG_Y + 5
+        } else {
+            *out_x = lx + 122 + fonts.ui_text_width(11.0, &a.skin_hex_buf)
+            *out_y = by + PAL_CTRL_Y + 5
+        }
+        *out_w = 2
+        *out_h = 18
+        <<
+    }
+    pi := a.active_pane_index()
+    if pi >= 0 {
+        pane := &a.panes[pi]
+        ch := fcore.max_i(12, fonts.cell_h)
+        cw := fcore.max_i(6, fonts.cell_w)
+        $pr := 0
+        $pc := 0
+        pane.doc.primary_line_col($&pr, $&pc)
+        $vr := 0
+        $vc := 0
+        frend.caret_visual_row_col(&pane.doc, &a.cfg, &a.theme, &pane.viewport, cw, pane.scroll_y, pr, pc, $&vr, $&vc)
+        sx_eff := fcore.sel_i(a.cfg.word_wrap, 0, pane.scroll_x)
+        ox := frend.code_origin_x(&pane.viewport, &a.cfg, pane.doc.line_count(), cw) - sx_eff
+        *out_x = fcore.clamp_i(ox + vc * cw, pane.viewport.x, pane.viewport.x + pane.viewport.w)
+        *out_y = fcore.clamp_i(pane.viewport.y + frend.vp_pad_y(&pane.viewport) + vr * ch, pane.viewport.y, pane.viewport.y + pane.viewport.h)
+        *out_w = cw
+        *out_h = ch
+        <<
+    }
+    *out_x = 0
+    *out_y = 0
+    *out_w = 2
+    *out_h = 16
 }

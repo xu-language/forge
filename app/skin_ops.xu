@@ -82,19 +82,93 @@ pub fn (a $&ForgeApp) ensure_bg_image_loaded() {
         }
         <<
     }
-    if a.bg_img.path == want && a.bg_img.width > 0 { << }
+    if a.bg_img.path == want { << }
     a.bg_img = plat.platform_load_bg_image(&want)
+    if a.bg_img.width == 0 {
+        a.bg_img.path = want
+    }
 }
 
 pub fn (a $&ForgeApp) refresh_effective_theme() {
     base := a.find_skin_base(&a.cfg.theme_name)
     a.theme = fcore.resolve_effective_theme_from_base(&a.cfg, &base)
+    if a.theme.mono_font.len == 0 && a.cfg.font_family.len > 0 {
+        resolved_font := plat.platform_resolve_font_family(&a.cfg.font_family)
+        if resolved_font.len > 0 {
+            a.theme.mono_font = resolved_font
+        }
+    }
     if !a.skin_hex_focus {
         a.sync_skin_hex_buf()
     }
     if !a.skin_bg_focus {
         a.skin_bg_buf = a.theme.bg_image + ""
     }
+}
+
+pub fn (a $&ForgeApp) snapshot_theme_geometry() {
+    a.cfg.skin_ov.corner_radius = a.theme.corner_radius
+    a.cfg.skin_ov.tab_style = a.theme.tab_style
+    a.cfg.skin_ov.density = a.theme.density
+    a.cfg.skin_ov.border_contrast = a.theme.border_contrast
+    a.cfg.skin_ov.active_line_style = a.theme.active_line_style
+    a.cfg.skin_ov.bg_style = a.theme.bg_style
+    a.cfg.skin_ov.bg_strength = a.theme.bg_strength
+    a.cfg.skin_ov.bg_image = fcore.sel_s(a.theme.bg_image.len > 0, a.theme.bg_image + "", "__NONE__")
+    a.cfg.skin_ov.scrollbar_style = a.theme.scrollbar_style
+    a.cfg.skin_ov.gutter_style = a.theme.gutter_style
+}
+
+pub fn (a $&ForgeApp) commit_skin_bg_buf(notify_err bool) {
+    if a.skin_bg_buf.len > 0 {
+        a.cfg.skin_ov.bg_image = a.skin_bg_buf + ""
+        a.cfg.skin_ov.bg_style = fcore.BG_IMAGE
+    } else {
+        a.cfg.skin_ov.bg_image = "__NONE__"
+    }
+    a.refresh_effective_theme()
+    a.ensure_bg_image_loaded()
+    if notify_err && a.skin_bg_buf.len > 0 && a.bg_img.width == 0 {
+        a.show_toast("Error", "Wallpaper PNG not found / invalid")
+    }
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) save_user_config() bool {
+    if a.skin_bg_focus && a.skin_bg_buf != a.theme.bg_image {
+        a.commit_skin_bg_buf(false)
+    }
+    if !plat.platform_save_config(&a.cfg) {
+        a.show_toast("Error", "Could not save config.xun")
+        << false
+    }
+    a.prefs_saved_flash = true
+    a.show_toast(fi18n.tr(a.locale, "forge.saved_ok"), plat.platform_active_config_path())
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) hot_reload_config_file(raw &string) {
+    a.cfg = fcore.parse_config_xun(raw)
+    a.locale = fi18n.parse_locale_tag(&a.cfg.locale_tag)
+    a.sidebar_open = a.cfg.show_sidebar && a.cfg.chrome_style != fcore.CHROME_ZEN
+    a.skin_hex_focus = false
+    a.skin_bg_focus = false
+    a.refresh_effective_theme()
+    a.ensure_bg_image_loaded()
+    a.show_toast("Config hot-reloaded", "config.xun")
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) open_user_config(fonts &frend.FontContext) {
+    cp := plat.platform_active_config_path()
+    existing := plat.try_read(cp + "", "")
+    if existing.len == 0 {
+        _ := plat.platform_save_config(&a.cfg)
+    }
+    a.open_file(cp, 1, 1, fonts)
+    if !a.cfg.studio_docked { a.prefs_open = false }
+    a.show_toast("config.xun", plat.platform_shortcut("S") + " -> live reload")
 }
 
 pub fn (a $&ForgeApp) clear_skin_overrides() {
@@ -179,6 +253,7 @@ pub fn (a $&ForgeApp) apply_skin_by_id_or_path(id_or_path string) bool {
     }
     a.push_skin_undo()
     if a.cfg.lock_skin_geometry {
+        a.snapshot_theme_geometry()
         a.clear_color_overrides_only()
     } else {
         a.clear_skin_overrides()

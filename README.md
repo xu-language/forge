@@ -43,7 +43,8 @@ CLI helpers:
 
 ```bash
 make build              # Build host binary: build/forge
-make test               # Run editor engine & workbench regression suites
+make test               # Run editor, workbench, and large-file perf suites
+make bench              # Build & run native large-file efficiency benchmarks
 make smoke              # Run headless smoke test & CLI --check / --fmt checks
 make screenshot         # Export build/screenshot.png
 make check              # Typecheck all 10 targets
