@@ -60,6 +60,7 @@ pub fn (a $&ForgeApp) prompt_close_tab(idx int) {
     a.confirm_tab_idx = idx
     a.palette_open = false
     a.quick_open = false
+    a.ws_modal.open = false
     a.goto_open = false
     a.save_as_open = false
     a.needs_full_redraw = true
@@ -74,6 +75,7 @@ pub fn (a $&ForgeApp) request_close_app() {
     a.confirm_tab_idx = -1
     a.palette_open = false
     a.quick_open = false
+    a.ws_modal.open = false
     a.goto_open = false
     a.save_as_open = false
     a.needs_full_redraw = true

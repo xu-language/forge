@@ -407,6 +407,49 @@ fn test_editor_interactions(s $&Suite) {
     s.check(pane.handle_pointer_move(pane.viewport.w - 10, 260, &cfg, &th, &fonts) && pane.scroll_y > 50, "minimap drag scrubs continuously")
     pane.handle_pointer_up()
 
+    // Minimap 1:1 slider metrics (short file lc < max_mm_lines & long file lc > max_mm_lines) + hover + context-menu cursor
+    pane.viewport = frend.EditorViewport{x: 0, y: 0, w: 720, h: 700, pad_x: 14, pad_y: 8, focused: true}
+    max_vis_s := frend.visible_line_capacity(&pane.viewport, ch)
+    max_sc_s := lc - max_vis_s
+    pane.scroll_y = 0
+    $mm_x := 0
+    $mm_w2 := 0
+    $mm_by := 0
+    $mm_bh := 0
+    $mm_sl := 0
+    $mm_mt := 0
+    s.check(frend.minimap_slider_metrics(&pane.viewport, &cfg, lc, ch, 0, $&mm_x, $&mm_w2, $&mm_by, $&mm_bh, $&mm_sl, $&mm_mt) && mm_sl == 0, "short file minimap starts at line 0")
+    s.check(pane.handle_pointer_move(mm_x + 12, mm_by + 10, &cfg, &th, &fonts) && pane.mm_hovered, "minimap hover sets mm_hovered")
+    s.check(pane.handle_pointer_move(120, 120, &cfg, &th, &fonts) && !pane.mm_hovered, "leaving minimap clears mm_hovered")
+    s.check(pane.handle_pointer_down(mm_x + 12, mm_by + 10, 0, 21, &cfg, &th, &fonts) && pane.scroll_y == 0, "grabbing minimap slider preserves scroll_y")
+    _ := pane.handle_pointer_move(mm_x + 12, mm_by + 50, &cfg, &th, &fonts)
+    s.check(pane.scroll_y >= 18 && pane.scroll_y <= 22, "dragging short-file minimap slider 40px scrolls ~20 lines")
+    _ := pane.handle_pointer_move(mm_x + 12, mm_by + 10 + mm_mt + 20, &cfg, &th, &fonts)
+    s.check(pane.scroll_y == max_sc_s, "dragging short-file minimap slider to bottom hits exact max_sc")
+    pane.handle_pointer_up()
+
+    $big_body := ""
+    for bi in 0:1000 { big_body = big_body + "row_" + str(bi) + "\n" }
+    $bp := fedit.editor_pane_new(ftext.doc_from_string("big.xu", &big_body, fsyn.LANG_XU))
+    bp.viewport = frend.EditorViewport{x: 0, y: 0, w: 720, h: 700, pad_x: 14, pad_y: 8, focused: true}
+    big_lc := bp.doc.line_count()
+    big_max_sc := big_lc - frend.visible_line_capacity(&bp.viewport, ch)
+    _ := frend.minimap_slider_metrics(&bp.viewport, &cfg, big_lc, ch, 0, $&mm_x, $&mm_w2, $&mm_by, $&mm_bh, $&mm_sl, $&mm_mt)
+    _ := bp.handle_pointer_down(mm_x + 12, mm_by + 8, 0, 1, &cfg, &th, &fonts)
+    _ := bp.handle_pointer_move(mm_x + 12, mm_by + 8 + mm_mt / 2, &cfg, &th, &fonts)
+    s.check(bp.scroll_y >= (big_max_sc / 2) - 5 && bp.scroll_y <= (big_max_sc / 2) + 5, "long-file minimap halfway drag lands near max_sc/2")
+    _ := bp.handle_pointer_move(mm_x + 12, mm_by + 8 + mm_mt + 30, &cfg, &th, &fonts)
+    s.check(bp.scroll_y == big_max_sc, "long-file minimap bottom drag hits exact max_sc")
+    bp.handle_pointer_up()
+
+    pane.viewport = frend.EditorViewport{x: 0, y: 0, w: 720, h: 300, pad_x: 14, pad_y: 8, focused: true}
+    pane.scroll_y = 0
+    pane.doc.select_line_at(1)
+    pane.prepare_context_menu_cursor(140, 8 + ch * 1 + 2, &cfg, &fonts)
+    s.check(pane.doc.has_selection(), "prepare_context_menu_cursor preserves selection inside click")
+    pane.prepare_context_menu_cursor(140, 8 + ch * 4 + 2, &cfg, &fonts)
+    s.check(!pane.doc.has_selection() && pane.doc.primary_row() == 4, "prepare_context_menu_cursor moves cursor outside selection")
+
     // Alt+Click multi-cursor add & toggle remove
     pane.scroll_y = 0
     pane.doc.cursors = [ftext.Cursor{anchor: 0, head: 0, desired_vcol: -1}]
@@ -423,6 +466,28 @@ fn test_size_and_encodings(s $&Suite) {
     s.check(fcore.format_file_size(512) == "512 B", "format 512 B")
     s.check(fcore.format_file_size(1536) == "1.5 KB", "format 1.5 KB")
     s.check(fcore.format_file_size(2097152) == "2.0 MB", "format 2.0 MB")
+
+    // Session serialization round-trip (escaping, deduplication, split & sidebar state)
+    $sess := fcore.session_default()
+    sess.workspace = "C:\\Users\\demo\\proj \"x\""
+    sess.active_tab = 1
+    sess.split_open = true
+    sess.split_tab = 0
+    sess.split_ratio_permille = 620
+    sess.sidebar_open = false
+    sess.sidebar_w = 290
+    sess.has_sidebar_state = true
+    sess.tabs = [
+        fcore.SessionTab{path: "/tmp/a.xu", line: 12, col: 4, scroll_y: 8},
+        fcore.SessionTab{path: "/tmp/b.xu", line: 3, col: 2, scroll_y: 1},
+        fcore.SessionTab{path: "/tmp/a.xu", line: 99, col: 1, scroll_y: 0}
+    ]
+    ser_s := fcore.serialize_session_xun(&sess)
+    rt_s := fcore.parse_session_xun(&ser_s)
+    s.check(rt_s.workspace == fcore.normalize_rel_path(&sess.workspace), "session round-trip preserves escaped workspace")
+    s.check(rt_s.tabs.len == 2 && rt_s.tabs[0].line == 12 && rt_s.tabs[0].col == 4 && rt_s.tabs[0].scroll_y == 8, "session deduplicates tabs and preserves cursor/scroll")
+    s.check(rt_s.active_tab == 1 && rt_s.split_open && rt_s.split_tab == 0 && rt_s.split_ratio_permille == 620, "session preserves active and split state")
+    s.check(rt_s.has_sidebar_state && !rt_s.sidebar_open && rt_s.sidebar_w == 290, "session preserves sidebar state and width")
 
     // Strict UTF-8 validation
     s.check(fcore.is_valid_utf8(&"hello 天工 🚀"), "valid UTF-8 with CJK & emoji")

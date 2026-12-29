@@ -22,8 +22,10 @@ pub struct EditorPane {
     pub cache_version int
     pub drag_mode int
     pub sb_drag_off_y int
+    pub mm_drag_off_y int
     pub gutter_anchor_row int
     pub sb_hovered bool
+    pub mm_hovered bool
     pub last_click_row int
     pub last_click_col int
     pub last_click_tick int
@@ -45,8 +47,10 @@ pub fn editor_pane_new(doc ftext.TextDocument) EditorPane {
         cache_version: -1,
         drag_mode: 0,
         sb_drag_off_y: 0,
+        mm_drag_off_y: 0,
         gutter_anchor_row: 0,
         sb_hovered: false,
+        mm_hovered: false,
         last_click_row: -1,
         last_click_col: -1,
         last_click_tick: -100,
@@ -121,8 +125,10 @@ pub fn editor_pane_clone(src &EditorPane) EditorPane {
         cache_version: src.cache_version,
         drag_mode: 0,
         sb_drag_off_y: 0,
+        mm_drag_off_y: 0,
         gutter_anchor_row: 0,
         sb_hovered: false,
+        mm_hovered: false,
         last_click_row: src.last_click_row,
         last_click_col: src.last_click_col,
         last_click_tick: src.last_click_tick,
@@ -314,6 +320,7 @@ pub fn (p $&EditorPane) render(
     bg_img &plat.BgImage
 ) {
     p.rebuild_block_cmt_cache()
+    mm_hot := fcore.sel_i(p.drag_mode == 3, 2, fcore.sel_i(p.mm_hovered, 1, 0))
     frend.render_editor_canvas(
         raster,
         fonts,
@@ -329,7 +336,8 @@ pub fn (p $&EditorPane) render(
         cursor_on,
         &p.lex_states,
         bg_img,
-        p.sb_hovered || p.drag_mode == 2
+        p.sb_hovered || p.drag_mode == 2,
+        mm_hot
     )
 }
 

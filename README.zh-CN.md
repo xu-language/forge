@@ -53,7 +53,7 @@ Forge 内置 10 套主题皮肤，并在 [`skins/`](skins/) 目录附带 3 套�
   brew install --cask xu-language/tap/forge
   ```
   或前往 [GitHub Releases](https://github.com/xu-language/forge/releases/latest) 下载 `Forge-*-macos-*.dmg` / `Forge-*-macos-*.pkg`（或 `forge-*-macos-*-app.tar.gz`）。源码本地直装：`make install-app`（安装带 `Forge.icns` 图标与文件关联的 `/Applications/Forge.app`）。
-- **Windows（`x64` / `arm64`）**：下载 `forge-*-windows-*.zip` 解压后双击 `forge.exe`（`IMAGE_SUBSYSTEM_WINDOWS_GUI`，无后台黑框）。
+- **Windows（`x64` / `arm64`）**：下载原生安装向导 `Forge-*-windows-*-setup.exe`（基于 Inno Setup 6，含开始菜单/桌面图标、可选加入 `PATH`、资源管理器右键「Open with Forge」、`.xu`/`.xun` 关联与卸载程序），或下载便携版 `forge-*-windows-*.zip`（无黑框 `WINDOWS_GUI` 子系统 `forge.exe`，附带 `install-windows.ps1` / `uninstall-windows.ps1`）。
 - **Linux（`x64` / `arm64` / `riscv64` / `loongarch64`）**：下载 `forge-*-linux-*.tar.gz` 解压后执行 `./install-desktop.sh` 注册 `forge.svg` 图标与 `forge.desktop`。
 - **XUOS（`x64` / `arm64`）**：下载 `forge-*-xuos-*.tar.gz`（`.xex` + `manifest.xun`）。
 

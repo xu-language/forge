@@ -1,0 +1,454 @@
+@forge/platform
+$macos
+
+#ffi
+
+const KEY_DROP_MACOS = "forge.platform.drop.macos"
+
+const DM_INIT = 0
+const DM_GET_CLASS = 8
+const DM_SEL_REG = 16
+const DM_MSG_SEND = 24
+const DM_ALLOC_CLASS = 32
+const DM_REG_CLASS = 40
+const DM_ADD_METHOD = 48
+const DM_OBJ_GET_CLASS = 56
+const DM_POOL_PUSH = 64
+const DM_POOL_POP = 72
+const DM_NSAPP = 80
+const DM_NSVIEW = 88
+const DM_APP_DEL = 96
+const DM_METHODS_ADDED = 104
+const DM_SIZE = 256
+
+extern "C" {
+    fn hd_objc_get_class(fp c_ptr, name cstr) c_ptr = dynamic
+    fn hd_sel_reg(fp c_ptr, name cstr) c_ptr = dynamic
+    fn hd_objc_alloc_class(fp c_ptr, super_cls c_ptr, name cstr, extra c_size) c_ptr = dynamic
+    fn hd_objc_reg_class(fp c_ptr, cls c_ptr) = dynamic
+    fn hd_objc_add_method(fp c_ptr, cls c_ptr, name c_ptr, imp c_ptr, types cstr) u8 = dynamic
+    fn hd_obj_get_class(fp c_ptr, obj c_ptr) c_ptr = dynamic
+    fn hd_pool_push(fp c_ptr) c_ptr = dynamic
+    fn hd_pool_pop(fp c_ptr, pool c_ptr) = dynamic
+    fn hd_msg_ptr_0(fp c_ptr, obj c_ptr, sel c_ptr) c_ptr = dynamic
+    fn hd_msg_ptr_1p(fp c_ptr, obj c_ptr, sel c_ptr, a0 c_ptr) c_ptr = dynamic
+    fn hd_msg_ptr_1u(fp c_ptr, obj c_ptr, sel c_ptr, a0 u64) c_ptr = dynamic
+    fn hd_msg_void_0(fp c_ptr, obj c_ptr, sel c_ptr) = dynamic
+    fn hd_msg_void_1p(fp c_ptr, obj c_ptr, sel c_ptr, a0 c_ptr) = dynamic
+    fn hd_msg_void_1b(fp c_ptr, obj c_ptr, sel c_ptr, a0 u8) = dynamic
+    fn hd_msg_u8_1p(fp c_ptr, obj c_ptr, sel c_ptr, a0 c_ptr) u8 = dynamic
+    fn hd_msg_u64_0(fp c_ptr, obj c_ptr, sel c_ptr) u64 = dynamic
+}
+
+fn dm_blob() c_ptr {
+    unsafe { << ffi.process_slot_get_or_alloc(&KEY_DROP_MACOS, DM_SIZE) }
+}
+
+fn dm_sym_or_default(lib c_ptr, name &string) c_ptr {
+    unsafe {
+        if !ffi.is_null(lib) {
+            s := ffi.dlsym(lib, name)
+            if !ffi.is_null(s) { << s }
+        }
+        << ffi.dlsym_default(name)
+    }
+}
+
+fn dm_ensure() bool {
+    unsafe {
+        b := dm_blob()
+        if ffi.is_null(b) { << false }
+        if ffi.read_i64(b, DM_INIT) != 0 {
+            << !ffi.is_null(ffi.read_ptr(b, DM_MSG_SEND))
+        }
+        libobjc := ffi.dlopen(&"/usr/lib/libobjc.A.dylib")
+        _ := ffi.dlopen(&"/System/Library/Frameworks/Foundation.framework/Foundation")
+        _ := ffi.dlopen(&"/System/Library/Frameworks/AppKit.framework/AppKit")
+        ffi.write_ptr(b, DM_GET_CLASS, dm_sym_or_default(libobjc, &"objc_getClass"))
+        ffi.write_ptr(b, DM_SEL_REG, dm_sym_or_default(libobjc, &"sel_registerName"))
+        ffi.write_ptr(b, DM_MSG_SEND, dm_sym_or_default(libobjc, &"objc_msgSend"))
+        ffi.write_ptr(b, DM_ALLOC_CLASS, dm_sym_or_default(libobjc, &"objc_allocateClassPair"))
+        ffi.write_ptr(b, DM_REG_CLASS, dm_sym_or_default(libobjc, &"objc_registerClassPair"))
+        ffi.write_ptr(b, DM_ADD_METHOD, dm_sym_or_default(libobjc, &"class_addMethod"))
+        ffi.write_ptr(b, DM_OBJ_GET_CLASS, dm_sym_or_default(libobjc, &"object_getClass"))
+        ffi.write_ptr(b, DM_POOL_PUSH, dm_sym_or_default(libobjc, &"objc_autoreleasePoolPush"))
+        ffi.write_ptr(b, DM_POOL_POP, dm_sym_or_default(libobjc, &"objc_autoreleasePoolPop"))
+        ffi.write_i64(b, DM_INIT, 1)
+        << !ffi.is_null(ffi.read_ptr(b, DM_GET_CLASS)) &&
+           !ffi.is_null(ffi.read_ptr(b, DM_SEL_REG)) &&
+           !ffi.is_null(ffi.read_ptr(b, DM_MSG_SEND)) &&
+           !ffi.is_null(ffi.read_ptr(b, DM_ADD_METHOD)) &&
+           !ffi.is_null(ffi.read_ptr(b, DM_OBJ_GET_CLASS))
+    }
+}
+
+fn dm_cls(name string) c_ptr {
+    unsafe { << hd_objc_get_class(ffi.read_ptr(dm_blob(), DM_GET_CLASS), &name) }
+}
+
+fn dm_sel(name string) c_ptr {
+    unsafe { << hd_sel_reg(ffi.read_ptr(dm_blob(), DM_SEL_REG), &name) }
+}
+
+fn dm_ms() c_ptr {
+    unsafe { << ffi.read_ptr(dm_blob(), DM_MSG_SEND) }
+}
+
+fn dm_pool_push() c_ptr {
+    unsafe {
+        fp := ffi.read_ptr(dm_blob(), DM_POOL_PUSH)
+        if ffi.is_null(fp) { << ffi.null() }
+        << hd_pool_push(fp)
+    }
+}
+
+fn dm_pool_pop(pool c_ptr) {
+    unsafe {
+        fp := ffi.read_ptr(dm_blob(), DM_POOL_POP)
+        if !ffi.is_null(fp) && !ffi.is_null(pool) { hd_pool_pop(fp, pool) }
+    }
+}
+
+fn dm_msg0(obj c_ptr, sel string) c_ptr {
+    unsafe {
+        if ffi.is_null(obj) { << ffi.null() }
+        << hd_msg_ptr_0(dm_ms(), obj, dm_sel(sel))
+    }
+}
+
+fn dm_msg1p(obj c_ptr, sel string, a0 c_ptr) c_ptr {
+    unsafe {
+        if ffi.is_null(obj) { << ffi.null() }
+        << hd_msg_ptr_1p(dm_ms(), obj, dm_sel(sel), a0)
+    }
+}
+
+fn dm_msg1u(obj c_ptr, sel string, a0 u64) c_ptr {
+    unsafe {
+        if ffi.is_null(obj) { << ffi.null() }
+        << hd_msg_ptr_1u(dm_ms(), obj, dm_sel(sel), a0)
+    }
+}
+
+fn dm_msg_v0(obj c_ptr, sel string) {
+    unsafe {
+        if ffi.is_null(obj) { << }
+        hd_msg_void_0(dm_ms(), obj, dm_sel(sel))
+    }
+}
+
+fn dm_msg_v1p(obj c_ptr, sel string, a0 c_ptr) {
+    unsafe {
+        if ffi.is_null(obj) { << }
+        hd_msg_void_1p(dm_ms(), obj, dm_sel(sel), a0)
+    }
+}
+
+fn dm_msg_v1b(obj c_ptr, sel string, a0 bool) {
+    $v := u8(0)
+    if a0 { v = u8(1) }
+    unsafe {
+        if ffi.is_null(obj) { << }
+        hd_msg_void_1b(dm_ms(), obj, dm_sel(sel), v)
+    }
+}
+
+fn dm_msg_u8_1p(obj c_ptr, sel string, a0 c_ptr) bool {
+    unsafe {
+        if ffi.is_null(obj) { << false }
+        << hd_msg_u8_1p(dm_ms(), obj, dm_sel(sel), a0) != u8(0)
+    }
+}
+
+fn dm_msg_u64_0(obj c_ptr, sel string) u64 {
+    unsafe {
+        if ffi.is_null(obj) { << u64(0) }
+        << hd_msg_u64_0(dm_ms(), obj, dm_sel(sel))
+    }
+}
+
+fn dm_ns_str(s string) c_ptr {
+    unsafe {
+        cs := ffi.cstring(&s)
+        if ffi.is_null(cs) { << ffi.null() }
+        ns := dm_msg1p(dm_cls("NSString"), "stringWithUTF8String:", cs)
+        ffi.free(cs)
+        << ns
+    }
+}
+
+fn dm_from_ns_str(ns c_ptr) string {
+    if ffi.is_null(ns) { << "" }
+    unsafe {
+        p := dm_msg0(ns, "UTF8String")
+        if ffi.is_null(p) { << "" }
+        << ffi.string_from(p)
+    }
+}
+
+fn dm_build_drag_types_array() c_ptr {
+    mut_cls := dm_cls("NSMutableArray")
+    arr := dm_msg0(dm_msg0(mut_cls, "alloc"), "init")
+    if ffi.is_null(arr) { << ffi.null() }
+    t_url := dm_ns_str("public.file-url")
+    t_fn := dm_ns_str("NSFilenamesPboardType")
+    if !ffi.is_null(t_url) { dm_msg_v1p(arr, "addObject:", t_url) }
+    if !ffi.is_null(t_fn) { dm_msg_v1p(arr, "addObject:", t_fn) }
+    << arr
+}
+
+fn mac_extract_url_path(nsurl c_ptr) string {
+    if ffi.is_null(nsurl) { << "" }
+    $target := dm_msg0(nsurl, "filePathURL")
+    if ffi.is_null(target) { target = nsurl }
+    ns_path := dm_msg0(target, "path")
+    << dm_from_ns_str(ns_path)
+}
+
+fn mac_pasteboard_has_files(pb c_ptr) bool {
+    if ffi.is_null(pb) { << false }
+    arr := dm_build_drag_types_array()
+    if ffi.is_null(arr) { << false }
+    avail := dm_msg1p(pb, "availableTypeFromArray:", arr)
+    dm_msg_v0(arr, "release")
+    << !ffi.is_null(avail)
+}
+
+fn mac_extract_pasteboard_paths(pb c_ptr) int {
+    if ffi.is_null(pb) { << 0 }
+    $added := 0
+    items := dm_msg0(pb, "pasteboardItems")
+    if !ffi.is_null(items) {
+        cnt := dm_msg_u64_0(items, "count")
+        type_url := dm_ns_str("public.file-url")
+        cls_url := dm_cls("NSURL")
+        $i := u64(0)
+        while i < cnt {
+            item := dm_msg1u(items, "objectAtIndex:", i)
+            ustr := dm_msg1p(item, "stringForType:", type_url)
+            if !ffi.is_null(ustr) {
+                nsurl := dm_msg1p(cls_url, "URLWithString:", ustr)
+                p := mac_extract_url_path(nsurl)
+                if p.len > 0 {
+                    host_drop_push_path(&p)
+                    added += 1
+                }
+            }
+            i += u64(1)
+        }
+    }
+    if added == 0 {
+        type_fn := dm_ns_str("NSFilenamesPboardType")
+        arr := dm_msg1p(pb, "propertyListForType:", type_fn)
+        cls_arr := dm_cls("NSArray")
+        cls_str := dm_cls("NSString")
+        if !ffi.is_null(arr) && dm_msg_u8_1p(arr, "isKindOfClass:", cls_arr) {
+            cnt := dm_msg_u64_0(arr, "count")
+            $i := u64(0)
+            while i < cnt {
+                s_obj := dm_msg1u(arr, "objectAtIndex:", i)
+                if !ffi.is_null(s_obj) && dm_msg_u8_1p(s_obj, "isKindOfClass:", cls_str) {
+                    p := dm_from_ns_str(s_obj)
+                    if p.len > 0 {
+                        host_drop_push_path(&p)
+                        added += 1
+                    }
+                }
+                i += u64(1)
+            }
+        }
+    }
+    << added
+}
+
+fn mac_drag_entered(_self c_ptr, _cmd c_ptr, sender c_ptr) u64 {
+    if !dm_ensure() { << u64(0) }
+    pb := dm_msg0(sender, "draggingPasteboard")
+    ok := mac_pasteboard_has_files(pb)
+    host_drop_set_hovering(ok)
+    if ok { << u64(1) }
+    << u64(0)
+}
+
+fn mac_drag_updated(_self c_ptr, _cmd c_ptr, sender c_ptr) u64 {
+    if !dm_ensure() { << u64(0) }
+    pb := dm_msg0(sender, "draggingPasteboard")
+    ok := mac_pasteboard_has_files(pb)
+    host_drop_set_hovering(ok)
+    if ok { << u64(1) }
+    << u64(0)
+}
+
+fn mac_drag_exited(_self c_ptr, _cmd c_ptr, _sender c_ptr) {
+    host_drop_set_hovering(false)
+}
+
+fn mac_drag_ended(_self c_ptr, _cmd c_ptr, _sender c_ptr) {
+    host_drop_set_hovering(false)
+}
+
+fn mac_prepare_drag(_self c_ptr, _cmd c_ptr, _sender c_ptr) u8 {
+    << u8(1)
+}
+
+fn mac_perform_drag(self c_ptr, _cmd c_ptr, sender c_ptr) u8 {
+    host_drop_set_hovering(false)
+    if !dm_ensure() { << u8(0) }
+    pool := dm_pool_push()
+    pb := dm_msg0(sender, "draggingPasteboard")
+    added := mac_extract_pasteboard_paths(pb)
+    if added > 0 {
+        unsafe {
+            $nsapp := ffi.read_ptr(dm_blob(), DM_NSAPP)
+            if ffi.is_null(nsapp) {
+                nsapp = dm_msg0(dm_cls("NSApplication"), "sharedApplication")
+            }
+            if !ffi.is_null(nsapp) { dm_msg_v1b(nsapp, "activateIgnoringOtherApps:", true) }
+        }
+        win := dm_msg0(self, "window")
+        if !ffi.is_null(win) { dm_msg_v1p(win, "makeKeyAndOrderFront:", ffi.null()) }
+        dm_pool_pop(pool)
+        << u8(1)
+    }
+    dm_pool_pop(pool)
+    << u8(0)
+}
+
+fn mac_wants_periodic(_self c_ptr, _cmd c_ptr) u8 {
+    << u8(0)
+}
+
+fn mac_app_open_urls(_self c_ptr, _cmd c_ptr, _app c_ptr, urls c_ptr) {
+    if !dm_ensure() || ffi.is_null(urls) { << }
+    pool := dm_pool_push()
+    cls_arr := dm_cls("NSArray")
+    if dm_msg_u8_1p(urls, "isKindOfClass:", cls_arr) {
+        cnt := dm_msg_u64_0(urls, "count")
+        $i := u64(0)
+        while i < cnt {
+            u := dm_msg1u(urls, "objectAtIndex:", i)
+            p := mac_extract_url_path(u)
+            if p.len > 0 { host_drop_push_path(&p) }
+            i += u64(1)
+        }
+    }
+    dm_pool_pop(pool)
+}
+
+pub fn host_drop_pre_init() {
+    if !dm_ensure() { << }
+    pool := dm_pool_push()
+    unsafe {
+        b := dm_blob()
+        nsapp := dm_msg0(dm_cls("NSApplication"), "sharedApplication")
+        if ffi.is_null(nsapp) {
+            dm_pool_pop(pool)
+            <<
+        }
+        ffi.write_ptr(b, DM_NSAPP, nsapp)
+        cur_del := dm_msg0(nsapp, "delegate")
+        if ffi.is_null(cur_del) {
+            $del_cls := dm_cls("ForgeAppDropDelegate")
+            if ffi.is_null(del_cls) {
+                nsobj := dm_cls("NSObject")
+                alloc_fn := ffi.read_ptr(b, DM_ALLOC_CLASS)
+                reg_fn := ffi.read_ptr(b, DM_REG_CLASS)
+                add_fn := ffi.read_ptr(b, DM_ADD_METHOD)
+                if !ffi.is_null(nsobj) && !ffi.is_null(alloc_fn) && !ffi.is_null(reg_fn) && !ffi.is_null(add_fn) {
+                    del_cls = hd_objc_alloc_class(alloc_fn, nsobj, &"ForgeAppDropDelegate", u64(0))
+                    if !ffi.is_null(del_cls) {
+                        _ := hd_objc_add_method(add_fn, del_cls, dm_sel("application:openURLs:"), c_callback(mac_app_open_urls), &"v@:@@")
+                        hd_objc_reg_class(reg_fn, del_cls)
+                    }
+                }
+            }
+            if !ffi.is_null(del_cls) {
+                del := dm_msg0(dm_msg0(del_cls, "alloc"), "init")
+                if !ffi.is_null(del) {
+                    dm_msg_v1p(nsapp, "setDelegate:", del)
+                    ffi.write_ptr(b, DM_APP_DEL, del)
+                }
+            }
+        }
+    }
+    dm_pool_pop(pool)
+}
+
+fn dm_find_content_view(nsapp c_ptr) c_ptr {
+    $win := dm_msg0(nsapp, "keyWindow")
+    if ffi.is_null(win) { win = dm_msg0(nsapp, "mainWindow") }
+    if !ffi.is_null(win) {
+        v := dm_msg0(win, "contentView")
+        if !ffi.is_null(v) { << v }
+    }
+    wins := dm_msg0(nsapp, "windows")
+    if !ffi.is_null(wins) {
+        cnt := dm_msg_u64_0(wins, "count")
+        $i := cnt
+        while i > u64(0) {
+            i -= u64(1)
+            w := dm_msg1u(wins, "objectAtIndex:", i)
+            if !ffi.is_null(w) {
+                v := dm_msg0(w, "contentView")
+                if !ffi.is_null(v) { << v }
+            }
+        }
+    }
+    << ffi.null()
+}
+
+pub fn host_drop_attach() {
+    if !dm_ensure() { << }
+    pool := dm_pool_push()
+    unsafe {
+        b := dm_blob()
+        $nsapp := ffi.read_ptr(b, DM_NSAPP)
+        if ffi.is_null(nsapp) {
+            nsapp = dm_msg0(dm_cls("NSApplication"), "sharedApplication")
+            ffi.write_ptr(b, DM_NSAPP, nsapp)
+        }
+        if ffi.is_null(nsapp) {
+            dm_pool_pop(pool)
+            <<
+        }
+        nsview := dm_find_content_view(nsapp)
+        if ffi.is_null(nsview) {
+            dm_pool_pop(pool)
+            <<
+        }
+        vcls := hd_obj_get_class(ffi.read_ptr(b, DM_OBJ_GET_CLASS), nsview)
+        add_fn := ffi.read_ptr(b, DM_ADD_METHOD)
+        if !ffi.is_null(vcls) && !ffi.is_null(add_fn) && ffi.read_i64(b, DM_METHODS_ADDED) == 0 {
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("draggingEntered:"), c_callback(mac_drag_entered), &"Q@:@")
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("draggingUpdated:"), c_callback(mac_drag_updated), &"Q@:@")
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("draggingExited:"), c_callback(mac_drag_exited), &"v@:@")
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("draggingEnded:"), c_callback(mac_drag_ended), &"v@:@")
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("prepareForDragOperation:"), c_callback(mac_prepare_drag), &"B@:@")
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("performDragOperation:"), c_callback(mac_perform_drag), &"B@:@")
+            _ := hd_objc_add_method(add_fn, vcls, dm_sel("wantsPeriodicDraggingUpdates"), c_callback(mac_wants_periodic), &"B@:")
+            ffi.write_i64(b, DM_METHODS_ADDED, 1)
+        }
+        arr := dm_build_drag_types_array()
+        if !ffi.is_null(arr) {
+            dm_msg_v1p(nsview, "registerForDraggedTypes:", arr)
+            dm_msg_v0(arr, "release")
+        }
+        ffi.write_ptr(b, DM_NSVIEW, nsview)
+    }
+    dm_pool_pop(pool)
+}
+
+pub fn host_drop_detach() {
+    host_drop_clear_queue()
+    if !dm_ensure() { << }
+    pool := dm_pool_push()
+    unsafe {
+        b := dm_blob()
+        nsview := ffi.read_ptr(b, DM_NSVIEW)
+        if !ffi.is_null(nsview) {
+            dm_msg_v0(nsview, "unregisterDraggedTypes")
+            ffi.write_ptr(b, DM_NSVIEW, ffi.null())
+        }
+    }
+    dm_pool_pop(pool)
+}

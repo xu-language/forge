@@ -26,6 +26,8 @@ pub fn palette_all_actions() []PaletteAction {
         PaletteAction{id: "replace", label: "Find & Replace in File", hint: plat.platform_shortcut("H")},
         PaletteAction{id: "goto_line", label: "Go to Line...", hint: plat.platform_shortcut("G")},
         PaletteAction{id: "quick_open", label: "Quick Open File in Workspace", hint: plat.platform_shortcut("P")},
+        PaletteAction{id: "open_workspace", label: "Open Workspace / Folder...", hint: plat.platform_shortcut("O")},
+        PaletteAction{id: "open_workspace_native", label: "Open Folder (System Dialog)...", hint: plat.platform_shortcut("Shift+O")},
         PaletteAction{id: "open_skin_studio", label: "Open Skin Studio (Customize Skins & Colors)", hint: "Skin"},
         PaletteAction{id: "save_custom_skin", label: "Save Current Style as Custom Skin", hint: "Skin"},
         PaletteAction{id: "edit_skin_source", label: "Edit Active Skin Source (.skin.xun)", hint: "Skin"},
@@ -244,6 +246,10 @@ pub fn execute_palette_action(a $&ForgeApp, act_id &string) {
         a.quick_query = ""
         a.quick_sel = 0
         a.palette_open = false
+    } else if *act_id == "open_workspace" {
+        a.open_workspace_modal()
+    } else if *act_id == "open_workspace_native" {
+        _ := a.open_workspace_native()
     } else if *act_id == "open_skin_studio" {
         a.prefs_open = true
         a.prefs_tab = 0

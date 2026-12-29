@@ -8,6 +8,8 @@ pub struct HostDesktopWindow {
     pub active bool
     pub rgba_valid bool
     pub pending_text []string
+    pub pending_drops []string
+    pub drop_hovering bool
 }
 
 static $g_fb_w int = fcore.DEF_WIN_W
@@ -72,7 +74,7 @@ pub fn host_clipboard_set(text &string) bool {
 }
 
 pub fn host_desktop_window_empty() HostDesktopWindow {
-    << HostDesktopWindow{active: false, rgba_valid: false, pending_text: []string{}}
+    << HostDesktopWindow{active: false, rgba_valid: false, pending_text: []string{}, pending_drops: []string{}, drop_hovering: false}
 }
 
 pub fn host_desktop_pixel_scale(h &HostDesktopWindow) int {
@@ -268,4 +270,10 @@ pub fn exec_external_cmd(
 pub fn platform_load_bg_image(path &string) BgImage {
     _ := path
     << bg_image_empty()
+}
+
+pub fn platform_pick_folder(start_dir &string, prompt &string) string {
+    _ := start_dir
+    _ := prompt
+    << ""
 }

@@ -1,0 +1,96 @@
+@forge/platform
+$hosted !wasi
+
+#ffi
+
+const KEY_DROP_QUEUE = "forge.platform.drop.queue"
+
+const DROP_Q_CAP = 64
+const DROP_Q_COUNT = 0
+const DROP_Q_HOVERING = 8
+const DROP_Q_ITEMS = 16
+const DROP_Q_SIZE = 528
+
+fn host_drop_q_blob() c_ptr {
+    unsafe { << ffi.process_slot_get_or_alloc(&KEY_DROP_QUEUE, DROP_Q_SIZE) }
+}
+
+fn host_drop_push_path(path &string) {
+    if path.len == 0 { << }
+    unsafe {
+        q := host_drop_q_blob()
+        if ffi.is_null(q) { << }
+        cnt := ffi.read_i64(q, DROP_Q_COUNT)
+        if cnt < 0 || cnt >= DROP_Q_CAP { << }
+        for i in 0:cnt {
+            existing := ffi.read_ptr(q, DROP_Q_ITEMS + i * 8)
+            if !ffi.is_null(existing) && ffi.string_from(existing) == *path {
+                <<
+            }
+        }
+        cp := ffi.cstring(path)
+        if ffi.is_null(cp) { << }
+        ffi.write_ptr(q, DROP_Q_ITEMS + cnt * 8, cp)
+        ffi.write_i64(q, DROP_Q_COUNT, cnt + 1)
+    }
+}
+
+fn host_drop_set_hovering(hov bool) {
+    unsafe {
+        q := host_drop_q_blob()
+        if ffi.is_null(q) { << }
+        $v := 0
+        if hov { v = 1 }
+        ffi.write_i64(q, DROP_Q_HOVERING, v)
+    }
+}
+
+fn host_drop_clear_queue() {
+    unsafe {
+        q := host_drop_q_blob()
+        if ffi.is_null(q) { << }
+        cnt := ffi.read_i64(q, DROP_Q_COUNT)
+        $i := 0
+        while i < cnt && i < DROP_Q_CAP {
+            p := ffi.read_ptr(q, DROP_Q_ITEMS + i * 8)
+            if !ffi.is_null(p) {
+                ffi.free(p)
+                ffi.write_ptr(q, DROP_Q_ITEMS + i * 8, ffi.null())
+            }
+            i += 1
+        }
+        ffi.write_i64(q, DROP_Q_COUNT, 0)
+        ffi.write_i64(q, DROP_Q_HOVERING, 0)
+    }
+}
+
+pub fn host_drop_is_hovering() bool {
+    unsafe {
+        q := host_drop_q_blob()
+        if ffi.is_null(q) { << false }
+        << ffi.read_i64(q, DROP_Q_HOVERING) != 0
+    }
+}
+
+pub fn host_drop_take_paths() []string {
+    $out := []string{}
+    unsafe {
+        q := host_drop_q_blob()
+        if ffi.is_null(q) { << out }
+        cnt := ffi.read_i64(q, DROP_Q_COUNT)
+        if cnt <= 0 { << out }
+        $i := 0
+        while i < cnt && i < DROP_Q_CAP {
+            p := ffi.read_ptr(q, DROP_Q_ITEMS + i * 8)
+            if !ffi.is_null(p) {
+                s := ffi.string_from(p)
+                if s.len > 0 { out.push(s) }
+                ffi.free(p)
+                ffi.write_ptr(q, DROP_Q_ITEMS + i * 8, ffi.null())
+            }
+            i += 1
+        }
+        ffi.write_i64(q, DROP_Q_COUNT, 0)
+    }
+    << out
+}

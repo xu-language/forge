@@ -146,6 +146,12 @@ def macos_pkg_name(version: str, target: str) -> str:
     return f"Forge-{version}-{target}.pkg"
 
 
+def windows_installer_name(version: str, target: str) -> str:
+    return f"Forge-{version}-{target}-setup.exe"
+
+
+ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
+
 ICNS_PNG_TYPES = (
     (16, b"icp4"),
     (32, b"icp5"),
@@ -176,6 +182,366 @@ def build_icns_from_svg(svg_path: Path, icns_out: Path) -> bool:
             chunks += ostype + struct.pack(">I", 8 + len(data)) + data
     icns_out.write_bytes(b"icns" + struct.pack(">I", 8 + len(chunks)) + bytes(chunks))
     return True
+
+
+def ensure_macos_icon(dest_icns: Path) -> bool:
+    """Produce Forge.icns from SVG when rsvg-convert exists, else copy assets/Forge.icns."""
+    if build_icns_from_svg(ROOT / "site" / "assets" / "forge_mark.svg", dest_icns):
+        return True
+    fallback = ROOT / "assets" / "Forge.icns"
+    if fallback.is_file():
+        dest_icns.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(fallback, dest_icns)
+        return True
+    return False
+
+
+def build_ico_from_svg(svg_path: Path, ico_out: Path) -> bool:
+    """Render an SVG mark to a multi-resolution PNG-in-ICO Windows icon."""
+    if not svg_path.is_file():
+        return False
+    rsvg = shutil.which("rsvg-convert")
+    if not rsvg:
+        return False
+    images: list[tuple[int, bytes]] = []
+    with tempfile.TemporaryDirectory(prefix="xu-ico-") as tmp:
+        for size in ICO_SIZES:
+            png_path = Path(tmp) / f"icon_{size}.png"
+            subprocess.run(
+                [rsvg, "-w", str(size), "-h", str(size), str(svg_path), "-o", str(png_path)],
+                check=True,
+            )
+            images.append((size, png_path.read_bytes()))
+    header = struct.pack("<HHH", 0, 1, len(images))
+    entries = bytearray()
+    payload = bytearray()
+    offset = 6 + 16 * len(images)
+    for size, data in images:
+        dim = 0 if size >= 256 else size
+        entries += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), offset)
+        payload += data
+        offset += len(data)
+    ico_out.parent.mkdir(parents=True, exist_ok=True)
+    ico_out.write_bytes(header + bytes(entries) + bytes(payload))
+    return True
+
+
+def ensure_windows_icon(dest_ico: Path) -> bool:
+    """Produce Forge.ico from SVG when rsvg-convert exists, else copy assets/Forge.ico."""
+    if build_ico_from_svg(ROOT / "site" / "assets" / "forge_mark.svg", dest_ico):
+        return True
+    fallback = ROOT / "assets" / "Forge.ico"
+    if fallback.is_file():
+        dest_ico.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(fallback, dest_ico)
+        return True
+    return False
+
+
+WINDOWS_INSTALL_PS1 = r"""$ErrorActionPreference = "Stop"
+$SrcDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Forge"
+$ExePath = Join-Path $InstallDir "forge.exe"
+$IconPath = Join-Path $InstallDir "Forge.ico"
+
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+Get-ChildItem -LiteralPath $SrcDir -Force | Where-Object {
+    $_.Name -notin @("install-windows.ps1", "uninstall-windows.ps1")
+} | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $InstallDir -Recurse -Force
+}
+
+$WshShell = New-Object -ComObject WScript.Shell
+$StartMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Forge"
+New-Item -ItemType Directory -Force -Path $StartMenuDir | Out-Null
+$StartLnk = $WshShell.CreateShortcut((Join-Path $StartMenuDir "Forge.lnk"))
+$StartLnk.TargetPath = $ExePath
+$StartLnk.WorkingDirectory = $InstallDir
+if (Test-Path $IconPath) { $StartLnk.IconLocation = "$IconPath,0" }
+$StartLnk.Save()
+
+$DeskLnk = $WshShell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Forge.lnk"))
+$DeskLnk.TargetPath = $ExePath
+$DeskLnk.WorkingDirectory = $InstallDir
+if (Test-Path $IconPath) { $DeskLnk.IconLocation = "$IconPath,0" }
+$DeskLnk.Save()
+
+$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$Parts = @()
+if ($UserPath) { $Parts = $UserPath -split ";" | Where-Object { $_ -ne "" } }
+if ($Parts -notcontains $InstallDir) {
+    $NewPath = (($Parts + $InstallDir) -join ";")
+    [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
+}
+
+$Classes = "HKCU:\Software\Classes"
+foreach ($Key in @(
+    "$Classes\*\shell\Forge",
+    "$Classes\Directory\shell\Forge",
+    "$Classes\Directory\Background\shell\Forge"
+)) {
+    New-Item -Path "$Key\command" -Force | Out-Null
+    $Label = if ($Key -like "*\*\shell\*") { "Open with Forge" } else { "Open Folder in Forge" }
+    $Arg = if ($Key -like "*Background*") { "`"%V`"" } else { "`"%1`"" }
+    Set-ItemProperty -Path $Key -Name "(Default)" -Value $Label
+    Set-ItemProperty -Path $Key -Name "Icon" -Value $ExePath
+    Set-ItemProperty -Path "$Key\command" -Name "(Default)" -Value "`"$ExePath`" $Arg"
+}
+Write-Host "Installed Forge to $InstallDir"
+"""
+
+WINDOWS_UNINSTALL_PS1 = r"""$ErrorActionPreference = "SilentlyContinue"
+$InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Forge"
+
+$StartMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Forge"
+Remove-Item -LiteralPath $StartMenuDir -Recurse -Force
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath("Desktop")) "Forge.lnk") -Force
+
+$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($UserPath) {
+    $Parts = $UserPath -split ";" | Where-Object { $_ -ne "" -and $_.TrimEnd("\") -ne $InstallDir.TrimEnd("\") }
+    [Environment]::SetEnvironmentVariable("Path", ($Parts -join ";"), "User")
+}
+
+$Classes = "HKCU:\Software\Classes"
+foreach ($Key in @(
+    "$Classes\*\shell\Forge",
+    "$Classes\Directory\shell\Forge",
+    "$Classes\Directory\Background\shell\Forge"
+)) {
+    Remove-Item -Path $Key -Recurse -Force
+}
+
+if (Test-Path $InstallDir) {
+    Remove-Item -LiteralPath $InstallDir -Recurse -Force
+}
+Write-Host "Uninstalled Forge from $InstallDir"
+"""
+
+
+def find_iscc() -> str | None:
+    for name in ("ISCC", "iscc"):
+        found = shutil.which(name)
+        if found:
+            return found
+    candidates = [
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    ]
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "Programs" / "Inno Setup 6" / "ISCC.exe")
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+def render_windows_iss(
+    version: str,
+    target: str,
+    stage_dir: Path,
+    out_dir: Path,
+    ico_path: Path | None,
+) -> str:
+    """Render an Inno Setup 6 .iss script for windows-x64 or windows-arm64."""
+    arch = "arm64" if target == "windows-arm64" else "x64"
+    base_name = windows_installer_name(version, target).removesuffix(".exe")
+    setup_icon_line = f"SetupIconFile={ico_path}\n" if ico_path and ico_path.is_file() else ""
+    uninstall_icon = r"{app}\Forge.ico" if ico_path and ico_path.is_file() else r"{app}\forge.exe"
+    license_line = f"LicenseFile={ROOT / 'LICENSE'}\n" if (ROOT / "LICENSE").is_file() else ""
+
+    template = r'''; Generated by scripts/package.py for Forge __VERSION__ (__TARGET__)
+[Setup]
+AppId={{9A3E5D84-6C2B-4E91-B7F4-5A8D1C2E3F40}
+AppName=Forge
+AppVersion=__VERSION__
+AppPublisher=Xu Language Project
+AppPublisherURL=https://forge.xulang.org
+AppSupportURL=https://github.com/xu-language/forge/issues
+AppUpdatesURL=https://github.com/xu-language/forge/releases
+DefaultDirName={autopf}\Forge
+DefaultGroupName=Forge
+DisableProgramGroupPage=yes
+ArchitecturesAllowed=__ARCH__
+ArchitecturesInstallIn64BitMode=__ARCH__
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+OutputDir=__OUT_DIR__
+OutputBaseFilename=__BASE_NAME__
+__SETUP_ICON_LINE__UninstallDisplayIcon=__UNINSTALL_ICON__
+__LICENSE_LINE__Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ChangesEnvironment=yes
+ChangesAssociations=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "addtopath"; Description: "Add Forge CLI (forge.exe) to PATH"; GroupDescription: "System Integration:"
+Name: "contextfile"; Description: "Add 'Open with Forge' to file context menu"; GroupDescription: "System Integration:"
+Name: "contextdir"; Description: "Add 'Open Folder in Forge' to folder context menu"; GroupDescription: "System Integration:"
+Name: "assocxu"; Description: "Register .xu and .xun file associations"; GroupDescription: "System Integration:"
+
+[Files]
+Source: "__STAGE_DIR__\*"; DestDir: "{app}"; Excludes: "install-windows.ps1,uninstall-windows.ps1"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\Forge"; Filename: "{app}\forge.exe"; IconFilename: "__UNINSTALL_ICON__"
+Name: "{autodesktop}\Forge"; Filename: "{app}\forge.exe"; IconFilename: "__UNINSTALL_ICON__"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\*\shell\Forge"; ValueType: string; ValueName: ""; ValueData: "Open with Forge"; Flags: uninsdeletekey; Tasks: contextfile
+Root: HKA; Subkey: "Software\Classes\*\shell\Forge"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\forge.exe"; Tasks: contextfile
+Root: HKA; Subkey: "Software\Classes\*\shell\Forge\command"; ValueType: string; ValueName: ""; ValueData: """{app}\forge.exe"" ""%1"""; Tasks: contextfile
+
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Forge"; ValueType: string; ValueName: ""; ValueData: "Open Folder in Forge"; Flags: uninsdeletekey; Tasks: contextdir
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Forge"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\forge.exe"; Tasks: contextdir
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Forge\command"; ValueType: string; ValueName: ""; ValueData: """{app}\forge.exe"" ""%1"""; Tasks: contextdir
+
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Forge"; ValueType: string; ValueName: ""; ValueData: "Open Folder in Forge"; Flags: uninsdeletekey; Tasks: contextdir
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Forge"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\forge.exe"; Tasks: contextdir
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Forge\command"; ValueType: string; ValueName: ""; ValueData: """{app}\forge.exe"" ""%V"""; Tasks: contextdir
+
+Root: HKA; Subkey: "Software\Classes\.xu\OpenWithProgids"; ValueType: string; ValueName: "Forge.SourceFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocxu
+Root: HKA; Subkey: "Software\Classes\.xun\OpenWithProgids"; ValueType: string; ValueName: "Forge.SourceFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocxu
+Root: HKA; Subkey: "Software\Classes\Forge.SourceFile"; ValueType: string; ValueName: ""; ValueData: "Xu Source File"; Flags: uninsdeletekey; Tasks: assocxu
+Root: HKA; Subkey: "Software\Classes\Forge.SourceFile\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "__UNINSTALL_ICON__,0"; Tasks: assocxu
+Root: HKA; Subkey: "Software\Classes\Forge.SourceFile\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\forge.exe"" ""%1"""; Tasks: assocxu
+
+[Run]
+Filename: "{app}\forge.exe"; Description: "{cm:LaunchProgram,Forge}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function EnvRootKey: Integer;
+begin
+  if IsAdminInstallMode then
+    Result := HKLM
+  else
+    Result := HKCU;
+end;
+
+function EnvSubKey: string;
+begin
+  if IsAdminInstallMode then
+    Result := 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+  else
+    Result := 'Environment';
+end;
+
+procedure AddDirToPath(Dir: string);
+var
+  Paths: string;
+begin
+  if not RegQueryStringValue(EnvRootKey, EnvSubKey, 'Path', Paths) then
+    Paths := '';
+  if Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Paths) + ';') > 0 then
+    Exit;
+  if Paths <> '' then
+    Paths := Paths + ';';
+  Paths := Paths + Dir;
+  RegWriteExpandStringValue(EnvRootKey, EnvSubKey, 'Path', Paths);
+end;
+
+procedure RemoveDirFromPath(Dir: string);
+var
+  Paths, UpperPaths, UpperDir, ResultPath, Token: string;
+  P: Integer;
+begin
+  if not RegQueryStringValue(EnvRootKey, EnvSubKey, 'Path', Paths) then
+    Exit;
+  UpperDir := Uppercase(Dir);
+  ResultPath := '';
+  while Length(Paths) > 0 do
+  begin
+    P := Pos(';', Paths);
+    if P > 0 then
+    begin
+      Token := Copy(Paths, 1, P - 1);
+      Paths := Copy(Paths, P + 1, Length(Paths));
+    end
+    else
+    begin
+      Token := Paths;
+      Paths := '';
+    end;
+    UpperPaths := Uppercase(Token);
+    if (Token <> '') and (UpperPaths <> UpperDir) then
+    begin
+      if ResultPath <> '' then
+        ResultPath := ResultPath + ';';
+      ResultPath := ResultPath + Token;
+    end;
+  end;
+  RegWriteExpandStringValue(EnvRootKey, EnvSubKey, 'Path', ResultPath);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+    AddDirToPath(ExpandConstant('{app}'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RemoveDirFromPath(ExpandConstant('{app}'));
+end;
+'''
+    return (
+        template
+        .replace("__VERSION__", version)
+        .replace("__TARGET__", target)
+        .replace("__ARCH__", arch)
+        .replace("__OUT_DIR__", str(out_dir))
+        .replace("__BASE_NAME__", base_name)
+        .replace("__SETUP_ICON_LINE__", setup_icon_line)
+        .replace("__UNINSTALL_ICON__", uninstall_icon)
+        .replace("__LICENSE_LINE__", license_line)
+        .replace("__STAGE_DIR__", str(stage_dir))
+    )
+
+
+def build_windows_installer(
+    out_dir: Path,
+    target: str,
+    version: str,
+    stage_dir: Path,
+    make_archive: bool,
+) -> Path:
+    """Compile an Inno Setup 6 .exe installer for windows-x64 or windows-arm64."""
+    iscc = find_iscc()
+    if not iscc:
+        raise SystemExit(
+            "Inno Setup 6 compiler (ISCC.exe) not found. Install Inno Setup 6 on Windows "
+            "or run scripts/package.py on a Windows host/runner."
+        )
+    ico_path = stage_dir / "Forge.ico"
+    if not ico_path.is_file():
+        ensure_windows_icon(ico_path)
+    iss_text = render_windows_iss(
+        version=version,
+        target=target,
+        stage_dir=stage_dir,
+        out_dir=out_dir,
+        ico_path=ico_path if ico_path.is_file() else None,
+    )
+    with tempfile.TemporaryDirectory(prefix="forge-iscc-") as tmp:
+        iss_path = Path(tmp) / f"forge-{target}.iss"
+        iss_path.write_text(iss_text, encoding="utf-8-sig")
+        subprocess.run([iscc, str(iss_path)], check=True)
+    setup_exe = out_dir / windows_installer_name(version, target)
+    if not setup_exe.is_file() or setup_exe.stat().st_size <= 0:
+        raise SystemExit(f"Expected Windows installer not produced: {setup_exe}")
+    if setup_exe.read_bytes()[:2] != b"MZ":
+        raise SystemExit(f"Windows installer is not a valid PE/MZ executable: {setup_exe}")
+    if make_archive:
+        write_sha256_entry(out_dir / "SHA256SUMS.txt", setup_exe)
+    print(f"PASS: Created Windows setup installer {setup_exe.name}")
+    return setup_exe
 
 
 def set_pe_gui_subsystem(exe_path: Path) -> None:
@@ -243,7 +609,7 @@ def build_macos_app(
         shutil.copy2(cfg_src, res_dir / "config.xun")
 
     icon_entry = ""
-    if build_icns_from_svg(ROOT / "site" / "assets" / "forge_mark.svg", res_dir / "Forge.icns"):
+    if ensure_macos_icon(res_dir / "Forge.icns"):
         icon_entry = "    <key>CFBundleIconFile</key>\n    <string>Forge</string>\n"
 
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -286,6 +652,8 @@ def build_macos_app(
                 <string>public.source-code</string>
                 <string>public.plain-text</string>
                 <string>public.text</string>
+                <string>public.content</string>
+                <string>public.data</string>
             </array>
             <key>CFBundleTypeExtensions</key>
             <array>
@@ -303,8 +671,34 @@ def build_macos_app(
                 <string>ts</string>
                 <string>json</string>
                 <string>yaml</string>
+                <string>yml</string>
                 <string>toml</string>
                 <string>sh</string>
+                <string>css</string>
+                <string>html</string>
+                <string>xml</string>
+                <string>sql</string>
+                <string>lua</string>
+                <string>zig</string>
+                <string>swift</string>
+                <string>java</string>
+                <string>rb</string>
+                <string>php</string>
+                <string>ini</string>
+                <string>cfg</string>
+                <string>log</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Folder</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.folder</string>
             </array>
         </dict>
     </array>
@@ -397,6 +791,10 @@ def build_portable_dist(out_dir: Path, target: str, version: str, bin_path: Path
         p = ROOT / doc
         if p.is_file():
             shutil.copy2(p, stage / doc)
+    if target.startswith("windows-"):
+        ensure_windows_icon(stage / "Forge.ico")
+        (stage / "install-windows.ps1").write_text(WINDOWS_INSTALL_PS1, encoding="utf-8")
+        (stage / "uninstall-windows.ps1").write_text(WINDOWS_UNINSTALL_PS1, encoding="utf-8")
     if target.startswith("xuos-"):
         shutil.copy2(ROOT / "manifest.xun", stage / "manifest.xun")
     if target.startswith("linux-"):
@@ -480,7 +878,7 @@ def assemble_release(
     for p in sorted(staged_dir.rglob("*")):
         if not p.is_file() or p.is_symlink():
             continue
-        if p.name.endswith((".tar.gz", ".zip", ".dmg", ".pkg")):
+        if p.name.endswith((".tar.gz", ".zip", ".dmg", ".pkg", "-setup.exe")):
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", p.name):
                 raise SystemExit(f"Unsafe archive name: {p.name!r}")
             if p.stat().st_size <= 0:
@@ -498,6 +896,9 @@ def assemble_release(
                 expected_archives.append((f"{TARGET_LABELS[t]} Disk Image", macos_dmg_name(version, t)))
             if macos_pkg_name(version, t) in discovered:
                 expected_archives.append((f"{TARGET_LABELS[t]} Installer Package", macos_pkg_name(version, t)))
+        elif t.startswith("windows-"):
+            if windows_installer_name(version, t) in discovered:
+                expected_archives.append((f"{TARGET_LABELS[t]} Installer", windows_installer_name(version, t)))
 
     missing = [name for _, name in expected_archives if name not in discovered]
     if missing:
@@ -576,6 +977,7 @@ def main() -> int:
     parser.add_argument("--bin", type=Path, default=None, help="Path to prebuilt binary")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "build" / "dist", help="Output distribution directory")
     parser.add_argument("--macos-app", action="store_true", help="Build Forge.app, .dmg, .pkg, and -app.tar.gz")
+    parser.add_argument("--windows-installer", action="store_true", help="Build Inno Setup 6 .exe installer on Windows")
     parser.add_argument("--keep-app", type=Path, default=None, help="Optional local path to preserve Forge.app copy")
     parser.add_argument("--archive", action="store_true", help="Create .tar.gz/.zip archive and SHA256SUMS.txt")
     parser.add_argument("--assemble", action="store_true", help="Assemble staged release archives, SHA256SUMS.txt, notes, and receipt")
@@ -621,11 +1023,15 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     bin_path = ensure_binary(target, args.bin.resolve() if args.bin else None)
 
-    build_portable_dist(out_dir, target, version, bin_path, args.archive)
+    stage_dir = build_portable_dist(out_dir, target, version, bin_path, args.archive)
     if args.macos_app:
         if not target.startswith("macos-"):
             raise SystemExit("--macos-app requires a macos-* target")
         build_macos_app(out_dir, target, version, bin_path, args.archive, args.keep_app.resolve() if args.keep_app else None)
+    if args.windows_installer:
+        if not target.startswith("windows-"):
+            raise SystemExit("--windows-installer requires a windows-* target")
+        build_windows_installer(out_dir, target, version, stage_dir, args.archive)
     return 0
 
 

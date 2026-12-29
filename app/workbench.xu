@@ -62,6 +62,7 @@ pub struct ForgeApp {
     pub palette_query string
     pub palette_sel int
     pub save_as_open bool
+    pub ws_modal WorkspacePickerState
     pub save_as_buf string
     pub save_as_enc int
     pub save_as_crlf bool
@@ -92,6 +93,8 @@ pub struct ForgeApp {
     pub hover_x int
     pub hover_y int
     pub drag_kind int
+    pub drop_hovering bool
+    pub ctx_menu ContextMenuState
     pub cursor_phase_on bool
     pub blink_tick int
     pub tick_count int
@@ -170,6 +173,7 @@ pub fn app_new(w int, h int, cfg fcore.ForgeConfig, root_dir string) ForgeApp {
         palette_query: "",
         palette_sel: 0,
         save_as_open: false,
+        ws_modal: workspace_picker_default(),
         save_as_buf: "",
         save_as_enc: fcore.ENC_UTF8,
         save_as_crlf: false,
@@ -200,6 +204,8 @@ pub fn app_new(w int, h int, cfg fcore.ForgeConfig, root_dir string) ForgeApp {
         hover_x: -1,
         hover_y: -1,
         drag_kind: 0,
+        drop_hovering: false,
+        ctx_menu: context_menu_default(),
         cursor_phase_on: true,
         blink_tick: 0,
         tick_count: 0,
@@ -687,6 +693,10 @@ pub fn (a $&ForgeApp) tick() bool {
 }
 
 pub fn (a &ForgeApp) ime_caret_rect(fonts $&frend.FontContext, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    if a.ws_modal.open {
+        ws_modal_ime_caret(a, fonts, out_x, out_y, out_w, out_h)
+        <<
+    }
     if a.save_as_open {
         $sx := 0
         $sy := 0

@@ -56,6 +56,7 @@ pub struct ForgeConfig {
     pub custom_cursor int
     pub custom_selection int
     pub custom_accent int
+    pub recent_workspaces []string
     pub skin_ov SkinOverrideSet
     pub profiles []UiProfile
 }
@@ -120,9 +121,24 @@ pub fn config_default() ForgeConfig {
         custom_cursor: -1,
         custom_selection: -1,
         custom_accent: -1,
+        recent_workspaces: []string{},
         skin_ov: skin_overrides_empty(),
         profiles: default_profiles()
     }
+}
+
+pub fn config_push_recent_workspace(cfg $&ForgeConfig, path &string) {
+    tr := strings.trim_space(path)
+    if tr.len == 0 { << }
+    $next := [tr + ""]
+    for i in 0:cfg.recent_workspaces.len {
+        if next.len >= 6 { <- }
+        prev := cfg.recent_workspaces[i]
+        if prev.len > 0 && prev != tr {
+            next.push(prev + "")
+        }
+    }
+    cfg.recent_workspaces = next
 }
 
 pub fn config_sync_legacy_slots(cfg $&ForgeConfig) {
@@ -401,6 +417,17 @@ pub fn parse_config_xun(raw &string) ForgeConfig {
         } else if key == "custom_tok_cmt" {
             $rgb := -1
             if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_CMT, rgb) }
+        } else if key == "recent_workspace" {
+            if val.len > 0 && cfg.recent_workspaces.len < 6 {
+                $dup := false
+                for ri in 0:cfg.recent_workspaces.len {
+                    if cfg.recent_workspaces[ri] == val {
+                        dup = true
+                        <-
+                    }
+                }
+                if !dup { cfg.recent_workspaces.push(val + "") }
+            }
         } else if starts_with(&key, "slot_") && key.len > 5 {
             s_idx_s := (&key)[5:key.len]
             s_idx := parse_int_def(&s_idx_s, -1)
@@ -476,6 +503,11 @@ pub fn serialize_config_xun(cfg &ForgeConfig) string {
     o = o + "trim_trailing_whitespace = " + sel_s(cfg.trim_trailing_whitespace, "true", "false") + "\n"
     o = o + "final_newline = " + sel_s(cfg.final_newline, "true", "false") + "\n"
     o = o + "locale = \"" + cfg.locale_tag + "\"\n"
+    for ri in 0:cfg.recent_workspaces.len {
+        if cfg.recent_workspaces[ri].len > 0 {
+            o = o + "recent_workspace = \"" + cfg.recent_workspaces[ri] + "\"\n"
+        }
+    }
     if cfg.skin_ov.is_dark_ov == 0 { o = o + "skin_mode = \"light\"\n" }
     else if cfg.skin_ov.is_dark_ov == 1 { o = o + "skin_mode = \"dark\"\n" }
     if cfg.skin_ov.corner_radius >= 0 { o = o + "corner_radius = " + str(cfg.skin_ov.corner_radius) + "\n" }

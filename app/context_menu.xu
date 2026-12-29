@@ -1,0 +1,613 @@
+@forge/app
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+frend #forge/render
+
+const CTX_ROW_H = 28
+const CTX_SEP_H = 9
+const CTX_PAD_Y = 4
+
+pub struct ContextMenuItem {
+    pub id string
+    pub label string
+    pub shortcut string
+    pub enabled bool
+    pub is_sep bool
+}
+
+pub struct ContextMenuState {
+    pub open bool
+    pub x int
+    pub y int
+    pub w int
+    pub h int
+    pub hover_idx int
+    pub target_tab int
+    pub target_node int
+    pub target_path string
+    pub items []ContextMenuItem
+}
+
+pub fn context_menu_default() ContextMenuState {
+    << ContextMenuState{
+        open: false,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        hover_idx: -1,
+        target_tab: -1,
+        target_node: -1,
+        target_path: "",
+        items: []ContextMenuItem{}
+    }
+}
+
+pub fn (a $&ForgeApp) close_context_menu() {
+    a.ctx_menu.open = false
+    a.ctx_menu.hover_idx = -1
+    a.ctx_menu.target_tab = -1
+    a.ctx_menu.target_node = -1
+    a.ctx_menu.target_path = ""
+    a.ctx_menu.items = []ContextMenuItem{}
+}
+
+fn ctx_push_item(items $&[]ContextMenuItem, id string, label string, shortcut string, enabled bool) {
+    items.push(ContextMenuItem{id: id, label: label, shortcut: shortcut, enabled: enabled, is_sep: false})
+}
+
+fn ctx_push_sep(items $&[]ContextMenuItem) {
+    items.push(ContextMenuItem{id: "", label: "", shortcut: "", enabled: false, is_sep: true})
+}
+
+fn ctx_compute_bounds(
+    fonts $&frend.FontContext,
+    win_w int,
+    win_h int,
+    anchor_x int,
+    anchor_y int,
+    items &[]ContextMenuItem,
+    out_x $&int,
+    out_y $&int,
+    out_w $&int,
+    out_h $&int
+) {
+    $max_w := 196
+    $h := CTX_PAD_Y * 2
+    for i in 0:items.len {
+        it := &items[i]
+        if it.is_sep {
+            h += CTX_SEP_H
+        } else {
+            h += CTX_ROW_H
+            lw := fonts.ui_text_width(11.5, &it.label)
+            sw := fcore.sel_i(it.shortcut.len > 0, fonts.mono_text_width(10.0, &it.shortcut) + 26, 0)
+            row_w := 26 + lw + sw
+            if row_w > max_w { max_w = row_w }
+        }
+    }
+    w := fcore.clamp_i(max_w, 196, 286)
+    $x := anchor_x
+    $y := anchor_y
+    if x + w + 8 > win_w { x = anchor_x - w }
+    if y + h + 8 > win_h { y = anchor_y - h }
+    *out_w = w
+    *out_h = h
+    *out_x = fcore.clamp_i(x, 6, fcore.max_i(6, win_w - w - 6))
+    *out_y = fcore.clamp_i(y, 6, fcore.max_i(6, win_h - h - 6))
+}
+
+fn ctx_item_at(m &ContextMenuState, mx int, my int) int {
+    if !m.open || !fcore.rect_contains(m.x, m.y, m.w, m.h, mx, my) { << -1 }
+    $cy := m.y + CTX_PAD_Y
+    for i in 0:m.items.len {
+        it := &m.items[i]
+        rh := fcore.sel_i(it.is_sep, CTX_SEP_H, CTX_ROW_H)
+        if my >= cy && my < cy + rh {
+            if it.is_sep || !it.enabled { << -1 }
+            << i
+        }
+        cy += rh
+    }
+    << -1
+}
+
+fn ctx_open_menu(
+    a $&ForgeApp,
+    fonts $&frend.FontContext,
+    mx int,
+    my int,
+    items []ContextMenuItem,
+    target_tab int,
+    target_node int,
+    target_path string
+) bool {
+    if items.len == 0 { << false }
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    ctx_compute_bounds(fonts, a.width, a.height, mx, my, &items, $&px, $&py, $&pw, $&ph)
+    a.ctx_menu = ContextMenuState{
+        open: true,
+        x: px,
+        y: py,
+        w: pw,
+        h: ph,
+        hover_idx: -1,
+        target_tab: target_tab,
+        target_node: target_node,
+        target_path: target_path,
+        items: items
+    }
+    a.needs_full_redraw = true
+    << true
+}
+
+fn ctx_build_tab_menu(a &ForgeApp, loc int, tab_idx int) []ContextMenuItem {
+    $items := []ContextMenuItem{}
+    if tab_idx >= 0 && tab_idx < a.panes.len {
+        ro := a.panes[tab_idx].doc.read_only
+        has_path := !a.panes[tab_idx].doc.is_untitled && a.panes[tab_idx].doc.path.len > 0
+        ctx_push_item($&items, "tab_save", fi18n.tr(loc, "forge.btn_save"), plat.platform_shortcut("S"), !ro)
+        ctx_push_item($&items, "save_as", fi18n.tr(loc, "forge.ctx_save_as"), plat.platform_shortcut("Shift+S"), true)
+        ctx_push_sep($&items)
+        ctx_push_item($&items, "tab_close", fi18n.tr(loc, "forge.ctx_close_tab"), plat.platform_shortcut("W"), true)
+        ctx_push_item($&items, "tab_close_others", fi18n.tr(loc, "forge.ctx_close_others"), "", a.panes.len > 1)
+        ctx_push_item($&items, "tab_close_saved", fi18n.tr(loc, "forge.ctx_close_saved"), "", a.panes.len > 1)
+        ctx_push_sep($&items)
+        ctx_push_item($&items, "split", fi18n.tr(loc, "forge.btn_split"), plat.platform_shortcut("\\"), true)
+        ctx_push_item($&items, "copy_path", fi18n.tr(loc, "forge.ctx_copy_path"), "", has_path)
+        ctx_push_item($&items, "new_file", fi18n.tr(loc, "forge.btn_new"), plat.platform_shortcut("N"), true)
+    } else {
+        ctx_push_item($&items, "new_file", fi18n.tr(loc, "forge.btn_new"), plat.platform_shortcut("N"), true)
+        ctx_push_item($&items, "open_ws", fi18n.tr(loc, "forge.ws_title") + "...", plat.platform_shortcut("O"), true)
+        ctx_push_item($&items, "split", fi18n.tr(loc, "forge.btn_split"), plat.platform_shortcut("\\"), true)
+    }
+    << items
+}
+
+fn ctx_build_sidebar_menu(a &ForgeApp, loc int, node_idx int) []ContextMenuItem {
+    $items := []ContextMenuItem{}
+    if node_idx >= 0 && node_idx < a.sidebar_nodes.len {
+        nd := &a.sidebar_nodes[node_idx]
+        if nd.is_dir {
+            tgl_lbl := fcore.sel_s(nd.expanded, fi18n.tr(loc, "forge.ctx_collapse"), fi18n.tr(loc, "forge.ctx_expand"))
+            ctx_push_item($&items, "sb_toggle_dir", tgl_lbl, "", true)
+            ctx_push_item($&items, "sb_open_ws", fi18n.tr(loc, "forge.ctx_open_as_ws"), "", true)
+            ctx_push_sep($&items)
+            ctx_push_item($&items, "copy_path", fi18n.tr(loc, "forge.ctx_copy_path"), "", true)
+            ctx_push_item($&items, "sb_refresh", fi18n.tr(loc, "forge.refresh_tip"), "", true)
+        } else {
+            ctx_push_item($&items, "sb_open", fi18n.tr(loc, "forge.ctx_open"), "", true)
+            ctx_push_item($&items, "sb_open_split", fi18n.tr(loc, "forge.ctx_open_split"), "", true)
+            ctx_push_sep($&items)
+            ctx_push_item($&items, "copy_path", fi18n.tr(loc, "forge.ctx_copy_path"), "", true)
+            ctx_push_item($&items, "copy_name", fi18n.tr(loc, "forge.ctx_copy_name"), "", true)
+            ctx_push_sep($&items)
+            ctx_push_item($&items, "new_file", fi18n.tr(loc, "forge.btn_new"), plat.platform_shortcut("N"), true)
+            ctx_push_item($&items, "sb_refresh", fi18n.tr(loc, "forge.refresh_tip"), "", true)
+        }
+    } else {
+        ctx_push_item($&items, "open_ws", fi18n.tr(loc, "forge.ws_title") + "...", plat.platform_shortcut("O"), true)
+        ctx_push_item($&items, "open_ws_native", fi18n.tr(loc, "forge.ws_browse_btn"), plat.platform_shortcut("Shift+O"), !plat.platform_is_xuos())
+        ctx_push_item($&items, "new_file", fi18n.tr(loc, "forge.btn_new"), plat.platform_shortcut("N"), true)
+        ctx_push_sep($&items)
+        ctx_push_item($&items, "sb_refresh", fi18n.tr(loc, "forge.refresh_tip"), "", true)
+        ctx_push_item($&items, "move_sidebar", fi18n.tr(loc, "forge.ctx_move_sidebar"), "", true)
+    }
+    << items
+}
+
+fn ctx_build_editor_menu(a &ForgeApp, loc int, pane_idx int) []ContextMenuItem {
+    $items := []ContextMenuItem{}
+    ro := pane_idx >= 0 && pane_idx < a.panes.len && a.panes[pane_idx].doc.read_only
+    ctx_push_item($&items, "cut", fi18n.tr(loc, "forge.ctx_cut"), plat.platform_shortcut("X"), !ro)
+    ctx_push_item($&items, "copy", fi18n.tr(loc, "forge.ctx_copy"), plat.platform_shortcut("C"), true)
+    ctx_push_item($&items, "paste", fi18n.tr(loc, "forge.ctx_paste"), plat.platform_shortcut("V"), !ro)
+    ctx_push_sep($&items)
+    ctx_push_item($&items, "select_all", fi18n.tr(loc, "forge.ctx_select_all"), plat.platform_shortcut("A"), true)
+    ctx_push_item($&items, "find", fi18n.tr(loc, "forge.ctx_find"), plat.platform_shortcut("F"), true)
+    ctx_push_item($&items, "goto", fi18n.tr(loc, "forge.ctx_goto"), plat.platform_shortcut("G"), true)
+    ctx_push_sep($&items)
+    ctx_push_item($&items, "comment", fi18n.tr(loc, "forge.ctx_comment"), plat.platform_shortcut("/"), !ro)
+    ctx_push_item($&items, "format", fi18n.tr(loc, "forge.ctx_format"), plat.platform_shortcut("Shift+F"), !ro)
+    ctx_push_sep($&items)
+    ctx_push_item($&items, "save", fi18n.tr(loc, "forge.btn_save"), plat.platform_shortcut("S"), !ro)
+    ctx_push_item($&items, "save_as", fi18n.tr(loc, "forge.ctx_save_as"), plat.platform_shortcut("Shift+S"), true)
+    ctx_push_item($&items, "palette", fi18n.tr(loc, "forge.btn_palette") + "...", plat.platform_shortcut("K"), true)
+    << items
+}
+
+fn ctx_build_minimap_menu(a &ForgeApp, loc int) []ContextMenuItem {
+    $items := []ContextMenuItem{}
+    mm_lbl := fcore.sel_s(a.cfg.show_minimap, fi18n.tr(loc, "forge.ctx_hide_minimap"), fi18n.tr(loc, "forge.ctx_show_minimap"))
+    ctx_push_item($&items, "toggle_minimap", mm_lbl, "", true)
+    ctx_push_item($&items, "toggle_wrap", fi18n.tr(loc, "forge.ctx_toggle_wrap"), "", true)
+    ctx_push_item($&items, "toggle_linenum", fi18n.tr(loc, "forge.ctx_toggle_linenum"), "", true)
+    << items
+}
+
+pub fn (a $&ForgeApp) handle_right_click(mx int, my int, mods int, fonts $&frend.FontContext) bool {
+    _ := mods
+    a.hover_x = mx
+    a.hover_y = my
+    a.close_context_menu()
+    if a.confirm_mode != 0 || a.ws_modal.open || a.save_as_open || a.palette_open || a.quick_open {
+        << false
+    }
+    loc := a.locale
+    top_h := a.chrome_top_height()
+    bot_h := a.chrome_bottom_height()
+    sb_w := a.effective_sidebar_w()
+    sb_x := a.sidebar_origin_x()
+    ed_x := a.editor_origin_x()
+    ed_w := a.editor_area_w()
+    sb_top := a.chrome_title_height()
+    statusbar_h := a.statusbar_height()
+    out_h := a.effective_output_h()
+
+    // 1. Tab bar (compact inline tabs or full top/bottom strip)
+    if a.cfg.chrome_style == fcore.CHROME_COMPACT && a.is_tabbar_visible() && my >= 9 && my <= 35 {
+        $pill_x := 0
+        $pill_w := 0
+        _ := toolbar_skin_pill_bounds(fonts, a, $&pill_x, $&pill_w)
+        left_x := fcore.sel_i(plat.platform_has_left_controls(), 80, 16)
+        $tx := left_x + 34
+        clip_x1 := fcore.sel_i(pill_w > 0, pill_x - 14, a.width - TOOLBAR_RIGHT_W - 16)
+        if mx >= left_x + 34 && mx < clip_x1 {
+            $hit := -1
+            for ti in 0:a.panes.len {
+                label := a.panes[ti].doc.title + ""
+                tw := tab_item_width(fonts, &label, true)
+                if tx + tw > clip_x1 - 28 { <- }
+                if mx >= tx && mx < tx + tw {
+                    hit = ti
+                    <-
+                }
+                tx += tw + 4
+            }
+            tp := fcore.sel_s(hit >= 0, a.panes[hit].doc.path + "", "")
+            << ctx_open_menu(a, fonts, mx, my, ctx_build_tab_menu(a, loc, hit), hit, -1, tp)
+        }
+    }
+    if a.is_tabbar_visible() && a.cfg.chrome_style != fcore.CHROME_COMPACT && a.cfg.chrome_style != fcore.CHROME_ZEN {
+        tb_y := fcore.sel_i(a.cfg.tab_bar_mode == fcore.TABBAR_BOTTOM,
+                            a.height - statusbar_h - fcore.TABBAR_H,
+                            fcore.TITLEBAR_H)
+        if my >= tb_y && my < tb_y + fcore.TABBAR_H && mx >= ed_x && mx < ed_x + ed_w {
+            $tx := ed_x + 8
+            $hit := -1
+            for ti in 0:a.panes.len {
+                label := a.panes[ti].doc.title + ""
+                tw := tab_item_width(fonts, &label, false)
+                if mx >= tx && mx < tx + tw {
+                    hit = ti
+                    <-
+                }
+                tx += tw + 4
+            }
+            tp := fcore.sel_s(hit >= 0, a.panes[hit].doc.path + "", "")
+            << ctx_open_menu(a, fonts, mx, my, ctx_build_tab_menu(a, loc, hit), hit, -1, tp)
+        }
+    }
+
+    // 2. Explorer sidebar
+    if sb_w > 0 && mx >= sb_x && mx < sb_x + sb_w && my >= sb_top && my < a.height - statusbar_h {
+        $ni := -1
+        if my >= sb_top + SIDEBAR_LIST_Y {
+            row := a.sidebar_scroll + (my - (sb_top + SIDEBAR_LIST_Y)) / SIDEBAR_ROW_H
+            if row >= 0 && row < a.sidebar_nodes.len { ni = row }
+        }
+        np := fcore.sel_s(ni >= 0, a.sidebar_nodes[ni].path + "", "")
+        << ctx_open_menu(a, fonts, mx, my, ctx_build_sidebar_menu(a, loc, ni), -1, ni, np)
+    }
+
+    // 3. Output / Problems panel
+    if out_h > 0 && mx >= ed_x && mx < ed_x + ed_w {
+        oy := a.height - bot_h - out_h
+        if my >= oy && my < a.height - bot_h {
+            $items := []ContextMenuItem{}
+            has_out := a.out_lines.len > 0
+            ctx_push_item($&items, "copy_output", fi18n.tr(loc, "forge.ctx_copy_output"), "", has_out)
+            ctx_push_item($&items, "clear_output", fi18n.tr(loc, "forge.ctx_clear_output"), "", has_out)
+            ctx_push_sep($&items)
+            ctx_push_item($&items, "close_output", fi18n.tr(loc, "forge.ctx_close_panel"), "", true)
+            << ctx_open_menu(a, fonts, mx, my, items, -1, -1, "")
+        }
+    }
+
+    // 4. Status bar
+    if statusbar_h > 0 && my >= a.height - statusbar_h && my < a.height {
+        $items := []ContextMenuItem{}
+        mm_lbl := fcore.sel_s(a.cfg.show_minimap, fi18n.tr(loc, "forge.ctx_hide_minimap"), fi18n.tr(loc, "forge.ctx_show_minimap"))
+        ctx_push_item($&items, "toggle_wrap", fi18n.tr(loc, "forge.ctx_toggle_wrap"), "", true)
+        ctx_push_item($&items, "toggle_minimap", mm_lbl, "", true)
+        ctx_push_item($&items, "toggle_sidebar", fi18n.tr(loc, "forge.btn_sidebar"), plat.platform_shortcut("B"), true)
+        ctx_push_item($&items, "toggle_output", fi18n.tr(loc, "forge.out_tab_output"), plat.platform_shortcut("J"), true)
+        ctx_push_sep($&items)
+        ctx_push_item($&items, "open_prefs", fi18n.tr(loc, "forge.btn_prefs") + "...", plat.platform_shortcut(","), true)
+        ctx_push_item($&items, "open_skins", fi18n.tr(loc, "forge.btn_skins") + "...", "", true)
+        << ctx_open_menu(a, fonts, mx, my, items, -1, -1, "")
+    }
+
+    // 5. Editor canvas & minimap (respects split-pane focus)
+    if a.panes.len > 0 && my >= top_h && my < a.height - bot_h - out_h && mx >= ed_x && mx < ed_x + ed_w {
+        $pi := fcore.clamp_i(a.active_pane, 0, a.panes.len - 1)
+        if a.split_open {
+            div_x := a.panes[pi].viewport.x + a.panes[pi].viewport.w
+            if mx >= div_x + 1 {
+                a.focused_side = 1
+                pi = fcore.clamp_i(a.split_pane, 0, a.panes.len - 1)
+            } else {
+                a.focused_side = 0
+            }
+        }
+        vp := &a.panes[pi].viewport
+        mm_w := frend.minimap_width(&a.cfg, vp.w)
+        if mm_w > 0 && mx >= vp.x + vp.w - mm_w {
+            << ctx_open_menu(a, fonts, mx, my, ctx_build_minimap_menu(a, loc), pi, -1, "")
+        }
+        a.panes[pi].prepare_context_menu_cursor(mx, my, &a.cfg, fonts)
+        << ctx_open_menu(a, fonts, mx, my, ctx_build_editor_menu(a, loc, pi), pi, -1, a.panes[pi].doc.path + "")
+    }
+    << false
+}
+
+fn ctx_close_other_tabs(a $&ForgeApp, keep_idx0 int) {
+    $keep := fcore.clamp_i(keep_idx0, 0, a.panes.len - 1)
+    $i := a.panes.len - 1
+    while i >= 0 {
+        if i != keep && !a.panes[i].doc.dirty {
+            a.force_close_tab(i)
+            if i < keep { keep -= 1 }
+        }
+        i -= 1
+    }
+    for j in 0:a.panes.len {
+        if j != keep && a.panes[j].doc.dirty {
+            a.close_tab(j)
+            <<
+        }
+    }
+}
+
+fn ctx_close_saved_tabs(a $&ForgeApp) {
+    $i := a.panes.len - 1
+    while i >= 0 && a.panes.len > 1 {
+        if !a.panes[i].doc.dirty {
+            a.force_close_tab(i)
+        }
+        i -= 1
+    }
+}
+
+pub fn execute_context_menu_action(a $&ForgeApp, item_id &string, target_tab int, target_node int, target_path &string, fonts &frend.FontContext) {
+    pi := fcore.sel_i(target_tab >= 0 && target_tab < a.panes.len, target_tab, a.active_pane_index())
+    if *item_id == "cut" && pi >= 0 {
+        _ := a.panes[pi].handle_key_down(120, fcore.MOD_CMD, &a.cfg, fonts)
+    } else if *item_id == "copy" && pi >= 0 {
+        _ := a.panes[pi].handle_key_down(99, fcore.MOD_CMD, &a.cfg, fonts)
+    } else if *item_id == "paste" && pi >= 0 {
+        _ := a.panes[pi].handle_key_down(118, fcore.MOD_CMD, &a.cfg, fonts)
+    } else if *item_id == "select_all" && pi >= 0 {
+        _ := a.panes[pi].handle_key_down(97, fcore.MOD_CMD, &a.cfg, fonts)
+    } else if *item_id == "comment" && pi >= 0 {
+        _ := a.panes[pi].handle_key_down(47, fcore.MOD_CMD, &a.cfg, fonts)
+    } else if *item_id == "find" {
+        a.open_find_bar(false)
+    } else if *item_id == "goto" {
+        a.goto_open = true
+        a.goto_buf = ""
+        a.find_open = false
+    } else if *item_id == "format" {
+        a.format_active()
+    } else if *item_id == "save" || *item_id == "tab_save" {
+        if target_tab >= 0 && target_tab < a.panes.len { a.switch_to_tab(target_tab) }
+        a.save_active()
+    } else if *item_id == "save_as" {
+        if target_tab >= 0 && target_tab < a.panes.len { a.switch_to_tab(target_tab) }
+        a.open_save_as_modal()
+    } else if *item_id == "tab_close" && target_tab >= 0 && target_tab < a.panes.len {
+        a.close_tab(target_tab)
+    } else if *item_id == "tab_close_others" && target_tab >= 0 && target_tab < a.panes.len {
+        ctx_close_other_tabs(a, target_tab)
+    } else if *item_id == "tab_close_saved" {
+        ctx_close_saved_tabs(a)
+    } else if *item_id == "split" {
+        a.toggle_split()
+    } else if *item_id == "new_file" {
+        a.new_xu_file()
+    } else if *item_id == "palette" {
+        a.open_palette_with_query("")
+    } else if *item_id == "copy_path" && target_path.len > 0 {
+        _ := plat.host_clipboard_set(target_path)
+        a.show_toast(fi18n.tr(a.locale, "forge.ctx_copied"), *target_path + "")
+    } else if *item_id == "copy_name" && target_path.len > 0 {
+        nm := fcore.path_basename(target_path)
+        _ := plat.host_clipboard_set(&nm)
+        a.show_toast(fi18n.tr(a.locale, "forge.ctx_copied"), nm)
+    } else if *item_id == "sb_open" && target_path.len > 0 {
+        a.open_file(*target_path + "", 0, 0, fonts)
+    } else if *item_id == "sb_open_split" && target_path.len > 0 {
+        prev_i := fcore.clamp_i(a.active_pane, 0, fcore.max_i(0, a.panes.len - 1))
+        old_split := a.split_open
+        a.split_open = false
+        a.open_file(*target_path + "", 0, 0, fonts)
+        new_i := fcore.clamp_i(a.active_pane, 0, fcore.max_i(0, a.panes.len - 1))
+        a.active_pane = prev_i
+        a.split_pane = new_i
+        a.split_open = true
+        a.focused_side = 1
+        _ := old_split
+    } else if *item_id == "sb_toggle_dir" && target_node >= 0 && target_node < a.sidebar_nodes.len {
+        a.toggle_sidebar_dir(target_node)
+    } else if *item_id == "sb_open_ws" && target_path.len > 0 {
+        p_copy := *target_path + ""
+        _ := a.open_workspace(&p_copy)
+    } else if *item_id == "open_ws" {
+        a.open_workspace_modal()
+    } else if *item_id == "open_ws_native" {
+        _ := a.open_workspace_native()
+    } else if *item_id == "sb_refresh" {
+        a.refresh_sidebar()
+        a.reload_skins()
+        a.refresh_effective_theme()
+    } else if *item_id == "move_sidebar" {
+        a.cfg.sidebar_right = !a.cfg.sidebar_right
+    } else if *item_id == "copy_output" && a.out_lines.len > 0 {
+        $acc := ""
+        for i in 0:a.out_lines.len {
+            if i > 0 { acc.push_byte(10) }
+            acc.push_str(a.out_lines[i])
+        }
+        _ := plat.host_clipboard_set(&acc)
+        a.show_toast(fi18n.tr(a.locale, "forge.ctx_copied"), fi18n.tr(a.locale, "forge.out_tab_output"))
+    } else if *item_id == "clear_output" {
+        a.out_lines = []string{}
+        a.out_scroll = 0
+    } else if *item_id == "close_output" {
+        a.out_open = false
+    } else if *item_id == "toggle_minimap" {
+        a.cfg.show_minimap = !a.cfg.show_minimap
+    } else if *item_id == "toggle_wrap" {
+        a.cfg.word_wrap = !a.cfg.word_wrap
+    } else if *item_id == "toggle_linenum" {
+        a.cfg.show_line_numbers = !a.cfg.show_line_numbers
+    } else if *item_id == "toggle_sidebar" {
+        a.sidebar_open = !a.sidebar_open
+        a.cfg.show_sidebar = a.sidebar_open
+    } else if *item_id == "toggle_output" {
+        a.out_open = !a.out_open
+    } else if *item_id == "open_prefs" {
+        a.toggle_studio_tab(1)
+    } else if *item_id == "open_skins" {
+        a.toggle_studio_tab(0)
+    }
+    a.needs_full_redraw = true
+}
+
+pub fn handle_context_menu_click(a $&ForgeApp, mx int, my int, fonts &frend.FontContext) bool {
+    if !a.ctx_menu.open { << false }
+    if !fcore.rect_contains(a.ctx_menu.x, a.ctx_menu.y, a.ctx_menu.w, a.ctx_menu.h, mx, my) {
+        a.close_context_menu()
+        a.needs_full_redraw = true
+        << true
+    }
+    idx := ctx_item_at(&a.ctx_menu, mx, my)
+    if idx >= 0 {
+        id := a.ctx_menu.items[idx].id + ""
+        t_tab := a.ctx_menu.target_tab
+        t_node := a.ctx_menu.target_node
+        t_path := a.ctx_menu.target_path + ""
+        a.close_context_menu()
+        execute_context_menu_action(a, &id, t_tab, t_node, &t_path, fonts)
+    }
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn handle_context_menu_move(a $&ForgeApp, mx int, my int) bool {
+    if !a.ctx_menu.open { << false }
+    next := ctx_item_at(&a.ctx_menu, mx, my)
+    if next != a.ctx_menu.hover_idx {
+        a.ctx_menu.hover_idx = next
+        a.needs_full_redraw = true
+        << true
+    }
+    << false
+}
+
+fn ctx_step_selection(m &ContextMenuState, dir int) int {
+    n := m.items.len
+    if n == 0 { << -1 }
+    $cur := m.hover_idx
+    for _ in 0:n {
+        if cur < 0 {
+            cur = fcore.sel_i(dir > 0, 0, n - 1)
+        } else {
+            cur = (cur + dir + n) % n
+        }
+        if !m.items[cur].is_sep && m.items[cur].enabled { << cur }
+    }
+    << m.hover_idx
+}
+
+pub fn handle_context_menu_key(a $&ForgeApp, code int, fonts &frend.FontContext) bool {
+    if !a.ctx_menu.open { << false }
+    if code == 27 {
+        a.close_context_menu()
+        a.needs_full_redraw = true
+        << true
+    }
+    if code == fcore.KEY_UP {
+        a.ctx_menu.hover_idx = ctx_step_selection(&a.ctx_menu, -1)
+        a.needs_full_redraw = true
+        << true
+    }
+    if code == fcore.KEY_DOWN {
+        a.ctx_menu.hover_idx = ctx_step_selection(&a.ctx_menu, 1)
+        a.needs_full_redraw = true
+        << true
+    }
+    if code == 10 || code == 13 {
+        idx := a.ctx_menu.hover_idx
+        if idx >= 0 && idx < a.ctx_menu.items.len && !a.ctx_menu.items[idx].is_sep && a.ctx_menu.items[idx].enabled {
+            id := a.ctx_menu.items[idx].id + ""
+            t_tab := a.ctx_menu.target_tab
+            t_node := a.ctx_menu.target_node
+            t_path := a.ctx_menu.target_path + ""
+            a.close_context_menu()
+            execute_context_menu_action(a, &id, t_tab, t_node, &t_path, fonts)
+        } else {
+            a.close_context_menu()
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    << true
+}
+
+pub fn context_menu_cursor_shape(a &ForgeApp, mx int, my int) int {
+    if ctx_item_at(&a.ctx_menu, mx, my) >= 0 { << fcore.CUR_POINTER }
+    << fcore.CUR_ARROW
+}
+
+pub fn render_context_menu(raster $&plat.SwRaster, fonts $&frend.FontContext, a &ForgeApp) {
+    m := &a.ctx_menu
+    if !m.open { << }
+    th := &a.theme
+    bdr := fcore.effective_border_rgb(th)
+    cr := fcore.clamp_i(th.corner_radius, 4, 10)
+    ir := fcore.clamp_i(th.corner_radius, 3, 6)
+
+    raster.fill_soft_shadow(m.x, m.y, m.w, m.h, cr, 14, fcore.sel_i(th.is_dark, 130, 56))
+    raster.fill_rounded_rect(m.x, m.y, m.w, m.h, cr, th.elevated_bg)
+    raster.draw_rounded_border(m.x, m.y, m.w, m.h, cr, bdr)
+
+    $cy := m.y + CTX_PAD_Y
+    for i in 0:m.items.len {
+        it := &m.items[i]
+        if it.is_sep {
+            raster.fill_rect_alpha(m.x + 10, cy + CTX_SEP_H / 2, m.w - 20, 1, bdr, 180)
+            cy += CTX_SEP_H
+        } else {
+            is_hov := i == m.hover_idx && it.enabled
+            if is_hov {
+                raster.fill_rounded_rect(m.x + 4, cy + 1, m.w - 8, CTX_ROW_H - 2, ir, fcore.blend_rgb(th.accent_rgb, th.elevated_bg, 56))
+            }
+            fg := fcore.sel_i(!it.enabled, th.muted_rgb, fcore.sel_i(is_hov, th.fg_rgb, fcore.blend_rgb(th.fg_rgb, th.muted_rgb, 36)))
+            alpha := fcore.sel_i(it.enabled, 250, 130)
+            $sc_x := m.x + m.w - 12
+            if it.shortcut.len > 0 {
+                sw := fonts.mono_text_width(10.0, &it.shortcut)
+                sc_x = m.x + m.w - 12 - sw
+                _ := fonts.draw_mono_text_cy(raster, sc_x, cy, CTX_ROW_H, 10.0, th.muted_rgb, fcore.sel_i(it.enabled, 210, 105), false, &it.shortcut, sc_x - 2, cy, m.x + m.w - 8, cy + CTX_ROW_H)
+            }
+            _ := fonts.draw_ui_text_cy(raster, m.x + 12, cy, CTX_ROW_H, 11.5, fg, alpha, false, &it.label, m.x + 10, cy, sc_x - 8, cy + CTX_ROW_H)
+            cy += CTX_ROW_H
+        }
+    }
+}

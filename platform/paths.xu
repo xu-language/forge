@@ -106,6 +106,24 @@ pub fn platform_active_config_path() string {
     << plat_join_path(&dir, &name)
 }
 
+pub fn platform_session_path() string {
+    if xu_target_os() == PLAT_XUOS { << "/tmp/session.xun" }
+    dir := platform_data_dir()
+    name := "session.xun"
+    << plat_join_path(&dir, &name)
+}
+
+pub fn platform_load_session() string {
+    << try_read(platform_session_path(), "")
+}
+
+pub fn platform_save_session(content &string) bool {
+    if xu_target_os() != PLAT_XUOS {
+        _ := platform_ensure_dir(platform_data_dir())
+    }
+    << atomic_write_file(platform_session_path(), *content + "")
+}
+
 fn strip_font_key(s &string) string {
     $out := ""
     low := fcore.to_lower_ascii(s)
@@ -233,6 +251,21 @@ pub fn platform_temp_dir() string {
     }
     td := os.getenv("TMPDIR")
     if td.len > 0 { << td }
+    << "/tmp"
+}
+
+pub fn platform_home_dir() string {
+    os_id := xu_target_os()
+    if os_id == PLAT_XUOS { << "/tmp" }
+    if os_id == PLAT_WINDOWS {
+        up := os.getenv("USERPROFILE")
+        if up.len > 0 { << up }
+        h := os.getenv("HOME")
+        if h.len > 0 { << h }
+        << "."
+    }
+    h := os.getenv("HOME")
+    if h.len > 0 { << h }
     << "/tmp"
 }
 

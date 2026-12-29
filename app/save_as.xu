@@ -48,6 +48,7 @@ pub fn (a $&ForgeApp) open_save_as_modal() {
     a.save_as_open = true
     a.palette_open = false
     a.quick_open = false
+    a.ws_modal.open = false
     a.goto_open = false
     a.needs_full_redraw = true
 }

@@ -110,6 +110,7 @@ fn send_xuos_exit_reply(app &fapp.ForgeApp) {
 
 struct CliOptions {
     root_dir string
+    explicit_dir bool
     open_files []string
     is_smoke bool
     is_headless bool
@@ -118,6 +119,7 @@ struct CliOptions {
     skin_subtab int
     gen_hex string
     open_palette bool
+    open_workspace bool
     list_skins bool
     skin_arg string
     lang_arg string
@@ -134,6 +136,7 @@ struct CliOptions {
 fn parse_cli_args(args &[]string, cfg $&fcore.ForgeConfig) CliOptions {
     $opts := CliOptions{
         root_dir: plat.platform_initial_cwd(),
+        explicit_dir: false,
         open_files: []string{},
         is_smoke: false,
         is_headless: false,
@@ -142,6 +145,7 @@ fn parse_cli_args(args &[]string, cfg $&fcore.ForgeConfig) CliOptions {
         skin_subtab: 0,
         gen_hex: "",
         open_palette: false,
+        open_workspace: false,
         list_skins: false,
         skin_arg: "",
         lang_arg: "",
@@ -207,12 +211,14 @@ fn parse_cli_args(args &[]string, cfg $&fcore.ForgeConfig) CliOptions {
             i += 1
             opts.lang_arg = args[i] + ""
         } else if a == "--palette" { opts.open_palette = true }
+        else if a == "--open-workspace" { opts.open_workspace = true }
         else if a == "--list-skins" { opts.list_skins = true }
         else if a == "--readonly" { opts.read_only = true }
         else if a == "--write" { opts.fmt_write = true }
         else if a == "--dir" && i + 1 < args.len {
             i += 1
             opts.root_dir = args[i] + ""
+            opts.explicit_dir = true
         } else if (a == "--theme" || a == "--skin") && i + 1 < args.len {
             i += 1
             opts.skin_arg = args[i] + ""
@@ -254,7 +260,10 @@ fn parse_cli_args(args &[]string, cfg $&fcore.ForgeConfig) CliOptions {
                 i += 1
             }
         } else if !fcore.starts_with(&a, "--") {
-            if plat.fs_is_dir(&a) { opts.root_dir = a + "" }
+            if plat.fs_is_dir(&a) {
+                opts.root_dir = a + ""
+                opts.explicit_dir = true
+            }
             else { opts.open_files.push(a + "") }
         }
         i += 1
@@ -287,6 +296,7 @@ fn init_workbench_session(cfg fcore.ForgeConfig, opts &CliOptions, fonts &frend.
         app.prefs_tab = 1
     }
     app.palette_open = opts.open_palette
+    if opts.open_workspace { app.open_workspace_modal() }
     if opts.open_files.len > 0 {
         for i in 0:opts.open_files.len {
             $fp := ""
@@ -314,16 +324,20 @@ fn dispatch_pointer_or_wheel(app $&fapp.ForgeApp, fonts $&frend.FontContext, ek 
         btn := ev & 0xFFFF
         mods := (ev >> 16) & 0xFF
         if btn == 4 { << app.handle_middle_click(ex, ey, fonts) }
+        if btn == 2 || (plat.platform_mod_label() == "Cmd" && btn == 1 && (mods & fcore.MOD_CTRL) != 0 && (mods & fcore.MOD_CMD) == 0) {
+            << app.handle_right_click(ex, ey, mods, fonts)
+        }
         if btn == 1 || btn == 0 { << app.handle_pointer_down(ex, ey, mods, fonts) }
         << false
     }
     if ek == 3 {
         app.handle_pointer_up()
-        << false
+        << app.needs_full_redraw
     }
     if ek == 7 { << app.handle_wheel(ex, ey, ev) }
     if ek == 10 {
         app.window_focused = ev != 0
+        if !app.window_focused { app.close_context_menu() }
         app.blink_tick = 0
         app.cursor_phase_on = true
         app.needs_full_redraw = true
@@ -552,7 +566,7 @@ fn main() {
 
     $cfg := plat.platform_load_config()
     args := os.args()
-    opts := parse_cli_args(&args, $&cfg)
+    $opts := parse_cli_args(&args, $&cfg)
     if opts.early_exit { << }
 
     if opts.check_file.len > 0 {
@@ -624,7 +638,21 @@ fn main() {
     }
 
     $fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, true)
+    $sess := fcore.session_default()
+    $use_sess := false
+    if !opts.explicit_dir && opts.open_files.len == 0 {
+        raw_sess := plat.platform_load_session()
+        sess = fcore.parse_session_xun(&raw_sess)
+        if sess.workspace.len > 0 && plat.fs_is_dir(&sess.workspace) {
+            opts.root_dir = sess.workspace + ""
+        }
+        use_sess = sess.workspace.len > 0 || sess.tabs.len > 0 || sess.has_sidebar_state
+    }
     $app := init_workbench_session(cfg, &opts, &fonts)
+    if use_sess {
+        _ := app.restore_session(&sess, false, true, &fonts)
+    }
+    $last_sess_fp := app.session_fingerprint()
 
     $win := plat.host_desktop_window_empty()
     title := "天工 Forge"
@@ -665,6 +693,17 @@ fn main() {
             } else if ek == 13 {
                 app.request_close_app()
                 dirty = true
+            } else if ek == 14 {
+                if win.pending_drops.len > 0 {
+                    $drops := []string{}
+                    for di in 0:win.pending_drops.len { drops.push(win.pending_drops[di] + "") }
+                    win.pending_drops = []string{}
+                    if app.handle_dropped_paths(&drops, &fonts) { dirty = true }
+                }
+            } else if ek == 15 {
+                app.drop_hovering = ev != 0
+                app.needs_full_redraw = true
+                dirty = true
             } else if ek == 8 {
                 $nw := app.width
                 $nh := app.height
@@ -681,6 +720,9 @@ fn main() {
         }
         if win.pending_text.len > 0 {
             win.pending_text = []string{}
+        }
+        if win.pending_drops.len > 0 {
+            win.pending_drops = []string{}
         }
         if app.request_minimize {
             app.request_minimize = false
@@ -707,9 +749,15 @@ fn main() {
             dy0 := raster.dirty_y0
             dy1 := raster.dirty_y1
             plat.host_desktop_present_rows($&win, $&raster, dy0, dy1)
+            cur_fp := app.session_fingerprint()
+            if cur_fp != last_sess_fp {
+                last_sess_fp = cur_fp
+                _ := app.save_session_to_disk()
+            }
         } else {
             plat.platform_sleep_ms(8)
         }
     }
+    _ := app.save_session_to_disk()
     plat.host_desktop_close($&win)
 }

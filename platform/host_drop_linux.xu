@@ -1,0 +1,8 @@
+@forge/platform
+$linux
+
+pub fn host_drop_pre_init() {}
+
+pub fn host_drop_attach() {}
+
+pub fn host_drop_detach() {}

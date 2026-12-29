@@ -44,13 +44,24 @@ fn (p &EditorPane) hit_test_doc_pos(mx int, my int, cfg &fcore.ForgeConfig, font
     *out_c = col
 }
 
-fn (p $&EditorPane) scrub_minimap_to(my int, lc int, ch int) {
+fn (p $&EditorPane) scrub_minimap_to(my int, lc int, ch int, cfg &fcore.ForgeConfig) {
+    $mm_x := 0
+    $mm_w := 0
+    $band_y := 0
+    $band_h := 0
+    $start_l := 0
+    $max_travel := 0
+    if !frend.minimap_slider_metrics(&p.viewport, cfg, lc, ch, p.scroll_y, $&mm_x, $&mm_w, $&band_y, $&band_h, $&start_l, $&max_travel) {
+        <<
+    }
     max_vis := frend.visible_line_capacity(&p.viewport, ch)
-    rel_y := fcore.clamp_i(my - p.viewport.y, 0, p.viewport.h)
-    $vh := fcore.max_i(1, p.viewport.h)
-    if vh <= 0 { vh = 1 }
-    target_l := (rel_y * lc) / vh
-    p.scroll_y = fcore.clamp_i(target_l - max_vis / 2, 0, fcore.max_i(0, lc - 1))
+    max_sc := fcore.max_i(0, lc - max_vis)
+    if max_sc <= 0 || max_travel <= 0 {
+        p.scroll_y = 0
+        <<
+    }
+    rel := fcore.clamp_i((my - p.mm_drag_off_y) - (p.viewport.y + 2), 0, max_travel)
+    p.scroll_y = fcore.clamp_i((rel * max_sc + max_travel / 2) / max_travel, 0, max_sc)
 }
 
 fn (p $&EditorPane) scrub_scrollbar_to(my int, lc int, ch int, th_px int) {
@@ -70,11 +81,23 @@ pub fn (p $&EditorPane) handle_pointer_down(mx int, my int, mods int, now_tick i
     lc := p.doc.line_count()
     ch := fcore.max_i(12, fonts.cell_h)
     cw := fcore.max_i(6, fonts.cell_w)
-    mm_w := frend.minimap_width(cfg, p.viewport.w)
-    if mm_w > 0 && mx >= p.viewport.x + p.viewport.w - mm_w {
-        p.scrub_minimap_to(my, lc, ch)
-        p.drag_mode = 3
-        << true
+    $mm_x := 0
+    $mm_w := 0
+    $mm_by := 0
+    $mm_bh := 0
+    $mm_sl := 0
+    $mm_mt := 0
+    if frend.minimap_slider_metrics(&p.viewport, cfg, lc, ch, p.scroll_y, $&mm_x, $&mm_w, $&mm_by, $&mm_bh, $&mm_sl, $&mm_mt) {
+        if mx >= mm_x && mx < mm_x + mm_w {
+            if my >= mm_by && my <= mm_by + mm_bh {
+                p.mm_drag_off_y = my - mm_by
+            } else {
+                p.mm_drag_off_y = mm_bh / 2
+                p.scrub_minimap_to(my, lc, ch, cfg)
+            }
+            p.drag_mode = 3
+            << true
+        }
     }
     $sb_x := 0
     $ty := 0
@@ -162,19 +185,26 @@ pub fn (p $&EditorPane) handle_pointer_move(mx int, my int, cfg &fcore.ForgeConf
     $th_px := 0
     has_sb := frend.scrollbar_thumb_metrics(&p.viewport, cfg, th, lc, ch, p.scroll_y, $&sb_x, $&ty, $&th_px)
     if p.drag_mode == 0 {
-        new_hov := has_sb && mx >= sb_x - 2 && mx < sb_x + frend.SCROLLBAR_W + 2 && my >= p.viewport.y && my < p.viewport.y + p.viewport.h
-        if new_hov != p.sb_hovered {
-            p.sb_hovered = new_hov
-            << true
-        }
-        << false
+        $mm_x := 0
+        $mm_w := 0
+        $mm_by := 0
+        $mm_bh := 0
+        $mm_sl := 0
+        $mm_mt := 0
+        has_mm := frend.minimap_slider_metrics(&p.viewport, cfg, lc, ch, p.scroll_y, $&mm_x, $&mm_w, $&mm_by, $&mm_bh, $&mm_sl, $&mm_mt)
+        new_sb := has_sb && mx >= sb_x - 2 && mx < sb_x + frend.SCROLLBAR_W + 2 && my >= p.viewport.y && my < p.viewport.y + p.viewport.h
+        new_mm := has_mm && mx >= mm_x && mx < mm_x + mm_w && my >= p.viewport.y && my < p.viewport.y + p.viewport.h
+        changed := new_sb != p.sb_hovered || new_mm != p.mm_hovered
+        p.sb_hovered = new_sb
+        p.mm_hovered = new_mm
+        << changed
     }
     if p.drag_mode == 2 {
         if has_sb { p.scrub_scrollbar_to(my, lc, ch, th_px) }
         << true
     }
     if p.drag_mode == 3 {
-        p.scrub_minimap_to(my, lc, ch)
+        p.scrub_minimap_to(my, lc, ch, cfg)
         << true
     }
     if p.drag_mode == 4 {
@@ -209,6 +239,22 @@ pub fn (p $&EditorPane) handle_pointer_move(mx int, my int, cfg &fcore.ForgeConf
 
 pub fn (p $&EditorPane) handle_pointer_up() {
     p.drag_mode = 0
+}
+
+pub fn (p $&EditorPane) prepare_context_menu_cursor(mx int, my int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) {
+    $r := 0
+    $c := 0
+    p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
+    off := p.doc.table.line_col_to_offset(r, c)
+    for ci in 0:p.doc.cursors.len {
+        cr := p.doc.cursors[ci]
+        if cr.anchor != cr.head {
+            lo := fcore.min_i(cr.anchor, cr.head)
+            hi := fcore.max_i(cr.anchor, cr.head)
+            if off >= lo && off <= hi { << }
+        }
+    }
+    p.doc.set_cursor_line_col(r, c, false)
 }
 
 pub fn (p $&EditorPane) handle_wheel(delta_y int) bool {

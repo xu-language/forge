@@ -7,6 +7,11 @@ frend #forge/render
 pub fn (a $&ForgeApp) handle_text_input(text &string, fonts &frend.FontContext) bool {
     if text.len == 0 { << false }
     if a.confirm_mode != 0 { << true }
+    if a.ctx_menu.open {
+        a.close_context_menu()
+        a.needs_full_redraw = true
+        << true
+    }
     if handle_overlay_text(a, text) { << true }
     pi := a.active_pane_index()
     if pi < 0 { << false }
@@ -21,6 +26,7 @@ pub fn (a $&ForgeApp) handle_key_down(code int, mods int, fonts &frend.FontConte
     if a.confirm_mode != 0 {
         << handle_confirm_close_key(a, code, mods)
     }
+    if a.ctx_menu.open { << handle_context_menu_key(a, code, fonts) }
     has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
     has_ctrl := (mods & fcore.MOD_CTRL) != 0
     has_shift := (mods & fcore.MOD_SHIFT) != 0
@@ -38,7 +44,7 @@ pub fn (a $&ForgeApp) handle_key_down(code int, mods int, fonts &frend.FontConte
         ((code == 115 || code == 83) && (has_shift || find_focused)) ||
         ((code == 119 || code == 87) && find_focused)
     )
-    if (a.save_as_open || a.palette_open || a.quick_open || a.goto_open || find_focused || studio_focused) && !is_cmd_toggle {
+    if (a.ws_modal.open || a.save_as_open || a.palette_open || a.quick_open || a.goto_open || find_focused || studio_focused) && !is_cmd_toggle {
         if !(code == 27 && a.prefs_open && !studio_focused) {
             << handle_overlay_key(a, code, mods, fonts)
         }
@@ -108,6 +114,7 @@ pub fn (a $&ForgeApp) handle_key_down(code int, mods int, fonts &frend.FontConte
             a.palette_query = ""
             a.palette_sel = 0
             a.quick_open = false
+            a.ws_modal.open = false
             a.needs_full_redraw = true
             << true
         }
@@ -116,15 +123,30 @@ pub fn (a $&ForgeApp) handle_key_down(code int, mods int, fonts &frend.FontConte
                 a.palette_open = false
                 a.needs_full_redraw = true
             } else {
+                a.ws_modal.open = false
                 a.open_palette_with_query("")
             }
             << true
         }
-        if (code == 111 || code == 79) || code == 112 || code == 80 {
+        if (code == 111 || code == 79) && has_shift {
+            _ := a.open_workspace_native()
+            << true
+        }
+        if code == 111 || code == 79 {
+            if a.ws_modal.open {
+                a.ws_modal.open = false
+                a.needs_full_redraw = true
+            } else {
+                a.open_workspace_modal()
+            }
+            << true
+        }
+        if code == 112 || code == 80 {
             a.quick_open = !a.quick_open
             a.quick_query = ""
             a.quick_sel = 0
             a.palette_open = false
+            a.ws_modal.open = false
             a.needs_full_redraw = true
             << true
         }
@@ -216,7 +238,7 @@ pub fn (a $&ForgeApp) handle_key_down(code int, mods int, fonts &frend.FontConte
 
 pub fn (a &ForgeApp) is_titlebar_drag_region(mx int, my int, fonts $&frend.FontContext) bool {
     if a.cfg.chrome_style == fcore.CHROME_ZEN || my < 0 || my >= fcore.TITLEBAR_H { << false }
-    if a.confirm_mode != 0 || a.save_as_open || a.palette_open || a.quick_open { << false }
+    if a.ctx_menu.open || a.confirm_mode != 0 || a.ws_modal.open || a.save_as_open || a.palette_open || a.quick_open { << false }
     if plat.platform_has_left_controls() && mx < 74 { << false }
     $pill_x := 0
     $pill_w := 0
@@ -239,7 +261,7 @@ pub fn (a &ForgeApp) is_titlebar_drag_region(mx int, my int, fonts $&frend.FontC
 }
 
 pub fn (a $&ForgeApp) handle_middle_click(mx int, my int, fonts $&frend.FontContext) bool {
-    if a.cfg.chrome_style == fcore.CHROME_ZEN || a.confirm_mode != 0 || a.save_as_open || a.palette_open || a.quick_open { << false }
+    if a.cfg.chrome_style == fcore.CHROME_ZEN || a.confirm_mode != 0 || a.ws_modal.open || a.save_as_open || a.palette_open || a.quick_open { << false }
     if a.cfg.chrome_style == fcore.CHROME_COMPACT && a.is_tabbar_visible() && my >= 9 && my <= 35 {
         $pill_x := 0
         $pill_w := 0
@@ -287,6 +309,8 @@ pub fn (a $&ForgeApp) handle_pointer_down(mx int, my int, mods int, fonts $&fren
     a.hover_x = mx
     a.hover_y = my
     if a.confirm_mode != 0 { << handle_confirm_close_click(a, mx, my) }
+    if a.ctx_menu.open { << handle_context_menu_click(a, mx, my, fonts) }
+    if a.ws_modal.open { << handle_workspace_modal_click(a, mx, my, fonts) }
     if a.save_as_open { << handle_save_as_click(a, mx, my) }
     if a.palette_open { << handle_palette_click(a, mx, my, fonts) }
     if a.quick_open { << handle_quick_open_click(a, mx, my, fonts) }
@@ -420,6 +444,14 @@ pub fn (a $&ForgeApp) handle_pointer_down(mx int, my int, mods int, fonts $&fren
                 a.reload_skins()
                 a.refresh_effective_theme()
                 a.needs_full_redraw = true
+            } else {
+                a.open_workspace_modal()
+            }
+            << true
+        }
+        if a.sidebar_nodes.len == 0 {
+            if my >= sb_top + SIDEBAR_LIST_Y + 34 && my <= sb_top + SIDEBAR_LIST_Y + 66 && mx >= sb_x + 14 && mx < sb_x + sb_w - 14 {
+                a.open_workspace_modal()
             }
             << true
         }
@@ -492,6 +524,7 @@ pub fn (a $&ForgeApp) handle_pointer_down(mx int, my int, mods int, fonts $&fren
 pub fn (a $&ForgeApp) handle_pointer_move(mx int, my int, fonts &frend.FontContext) bool {
     a.hover_x = mx
     a.hover_y = my
+    if a.ctx_menu.open { << handle_context_menu_move(a, mx, my) }
     if a.prefs_open && a.skin_drag_target >= 0 {
         << handle_skin_studio_move(a, mx)
     }
@@ -529,7 +562,7 @@ pub fn (a $&ForgeApp) handle_pointer_move(mx int, my int, fonts &frend.FontConte
     sb_x := a.sidebar_origin_x()
     out_h := a.effective_output_h()
     bot_h := a.chrome_bottom_height()
-    if a.confirm_mode != 0 || a.save_as_open || a.palette_open || a.quick_open || a.prefs_open ||
+    if a.confirm_mode != 0 || a.ws_modal.open || a.save_as_open || a.palette_open || a.quick_open || a.prefs_open ||
        my <= fcore.TITLEBAR_H + fcore.TABBAR_H ||
        (sb_w > 0 && mx >= sb_x && mx < sb_x + sb_w) ||
        (out_h > 0 && my >= a.height - bot_h - out_h - 4) ||
@@ -550,14 +583,25 @@ pub fn (a $&ForgeApp) handle_pointer_move(mx int, my int, fonts &frend.FontConte
 }
 
 pub fn (a $&ForgeApp) handle_pointer_up() {
+    $was_drag := a.drag_kind != 0 || a.skin_drag_target >= 0
     a.drag_kind = 0
     a.skin_drag_target = -1
-    for i in 0:a.panes.len { a.panes[i].handle_pointer_up() }
+    for i in 0:a.panes.len {
+        if a.panes[i].drag_mode != 0 { was_drag = true }
+        a.panes[i].handle_pointer_up()
+    }
+    if was_drag { a.needs_full_redraw = true }
 }
 
 pub fn (a $&ForgeApp) handle_wheel(mx int, my int, delta_y int) bool {
     if delta_y == 0 { << false }
     if a.confirm_mode != 0 || a.save_as_open { << true }
+    if a.ctx_menu.open {
+        a.close_context_menu()
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.ws_modal.open { << handle_workspace_modal_wheel(a, delta_y) }
     step := fcore.sel_i(delta_y > 0, -1, 1)
     if a.palette_open {
         items := filter_palette_actions_for_app(a, &a.palette_query)
@@ -625,6 +669,8 @@ pub fn (a $&ForgeApp) handle_hwheel(mx int, my int, delta_x int, fonts &frend.Fo
 
 pub fn (a &ForgeApp) hover_cursor_shape(mx int, my int) int {
     if a.confirm_mode != 0 { << confirm_close_cursor_shape(a, mx, my) }
+    if a.ctx_menu.open { << context_menu_cursor_shape(a, mx, my) }
+    if a.ws_modal.open { << workspace_modal_cursor_shape(a, mx, my) }
     if a.save_as_open {
         $sx := 0
         $sy := 0
@@ -696,7 +742,7 @@ pub fn (a &ForgeApp) hover_cursor_shape(mx int, my int) int {
         << fcore.CUR_EW_RESIZE
     }
     if sb_w > 0 && mx >= sb_x && mx < sb_x + sb_w && my >= sb_top && my < a.height - statusbar_h {
-        if my >= sb_top + SIDEBAR_LIST_Y || (my <= sb_top + SIDEBAR_HDR_H && mx >= sb_x + sb_w - 30) {
+        if my <= sb_top + SIDEBAR_HDR_H || my >= sb_top + SIDEBAR_LIST_Y {
             << fcore.CUR_POINTER
         }
         << fcore.CUR_ARROW
@@ -722,6 +768,7 @@ pub fn (a &ForgeApp) hover_cursor_shape(mx int, my int) int {
             cw := fcore.max_i(6, (a.cfg.font_size * 6) / 10)
             gw := frend.gutter_width(&a.cfg, a.panes[pi].doc.line_count(), cw)
             mm_w := frend.minimap_width(&a.cfg, vp.w)
+            if mm_w > 0 && mx >= vp.x + vp.w - mm_w { << fcore.CUR_POINTER }
             sb_ed := fcore.sel_i(a.theme.scrollbar_style == fcore.SCROLLBAR_HIDDEN, 0, frend.SCROLLBAR_W)
             if mx < vp.x + gw || mx >= vp.x + vp.w - mm_w - sb_ed - 2 {
                 << fcore.CUR_ARROW

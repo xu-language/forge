@@ -1,0 +1,662 @@
+@forge/app
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+frend #forge/render
+#strings
+
+pub const WS_ROW_H = 26
+
+pub struct WorkspacePickerState {
+    pub open bool
+    pub path_buf string
+    pub browse_dir string
+    pub entries []string
+    pub sel int
+    pub scroll int
+    pub err_msg string
+}
+
+pub fn workspace_picker_default() WorkspacePickerState {
+    << WorkspacePickerState{
+        open: false,
+        path_buf: "",
+        browse_dir: "",
+        entries: []string{},
+        sel: 0,
+        scroll: 0,
+        err_msg: ""
+    }
+}
+
+fn ws_clean_dir_path(raw &string, base_dir &string) string {
+    $tr := strings.trim_space(raw)
+    if tr.len == 0 { << "" }
+    tr = plat.platform_expand_path(&tr)
+    if tr == "." {
+        tr = plat.platform_initial_cwd()
+    }
+    is_win_abs := tr.len >= 3 && (tr[1] & 255) == 58
+    if !fcore.starts_with(&tr, "/") && !is_win_abs && base_dir.len > 0 && *base_dir != "." {
+        tr = plat.plat_join_path(base_dir, &tr)
+    }
+    $norm := fcore.normalize_rel_path(&tr)
+    while norm.len > 1 {
+        last := norm[norm.len - 1] & 255
+        if last == 47 || last == 92 {
+            if norm.len == 3 && (norm[1] & 255) == 58 { <- }
+            norm = norm[0 : norm.len - 1]
+        } else {
+            <-
+        }
+    }
+    << norm
+}
+
+fn ws_parent_dir(dir &string) string {
+    if dir.len == 0 || *dir == "/" { << "" }
+    if dir.len == 3 && ((*dir)[1] & 255) == 58 { << "" }
+    p := fcore.path_dirname(dir)
+    if p.len == 0 || p == *dir { << "" }
+    if p.len == 2 && (p[1] & 255) == 58 { << p + "\\" }
+    << p
+}
+
+fn ws_list_subdirs(dir &string) []string {
+    $out := []string{}
+    if ws_parent_dir(dir).len > 0 { out.push("..") }
+    ents := plat.fs_list_dir(dir)
+    for i in 0:ents.len {
+        if !ents[i].is_dir { -> }
+        nm := ents[i].name
+        if fcore.is_sensitive_path_hidden(&nm) { -> }
+        out.push(nm + "")
+    }
+    << out
+}
+
+pub fn ws_modal_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    pw := fcore.min_i(560, win_w - 40)
+    ph := fcore.min_i(464, win_h - 60)
+    *out_w = pw
+    *out_h = ph
+    *out_x = (win_w - pw) / 2
+    *out_y = fcore.max_i(36, (win_h - ph) / 3)
+}
+
+fn ws_list_box_bounds(px int, py int, pw int, ph int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    *out_x = px + 16
+    *out_y = py + 124
+    *out_w = pw - 32
+    *out_h = fcore.max_i(WS_ROW_H * 2, ph - 226)
+}
+
+fn ws_chip_bounds(fonts $&frend.FontContext, app &ForgeApp, px int, py int, pw int, out_xs $&[]int, out_ws $&[]int, out_labels $&[]string, out_paths $&[]string) {
+    home_lbl := fi18n.tr(app.locale, "forge.ws_home")
+    up_lbl := fi18n.tr(app.locale, "forge.ws_up")
+    $cx := px + 16
+    max_x := px + pw - 16
+
+    hw := fcore.clamp_i(fonts.ui_text_width(10.5, &home_lbl) + 18, 48, 84)
+    out_xs.push(cx)
+    out_ws.push(hw)
+    out_labels.push(home_lbl)
+    out_paths.push(plat.platform_home_dir())
+    cx += hw + 6
+
+    uw := fcore.clamp_i(fonts.ui_text_width(10.5, &up_lbl) + 18, 42, 74)
+    out_xs.push(cx)
+    out_ws.push(uw)
+    out_labels.push(up_lbl)
+    out_paths.push(ws_parent_dir(&app.ws_modal.browse_dir))
+    cx += uw + 10
+
+    $added := 0
+    for i in 0:app.cfg.recent_workspaces.len {
+        if added >= 3 { <- }
+        rp := app.cfg.recent_workspaces[i]
+        if rp.len == 0 { -> }
+        $rnm := fcore.path_basename(&rp)
+        if rnm.len == 0 { rnm = rp + "" }
+        rw := fcore.clamp_i(fonts.ui_text_width(10.5, &rnm) + 18, 48, 120)
+        if cx + rw > max_x { <- }
+        out_xs.push(cx)
+        out_ws.push(rw)
+        out_labels.push(rnm)
+        out_paths.push(rp + "")
+        cx += rw + 6
+        added += 1
+    }
+    _ := py
+}
+
+pub fn ws_modal_navigate_to(a $&ForgeApp, raw_dir &string) {
+    target := ws_clean_dir_path(raw_dir, &a.ws_modal.browse_dir)
+    if target.len == 0 || !plat.fs_is_dir(&target) {
+        a.ws_modal.err_msg = fi18n.tr(a.locale, "forge.ws_not_dir")
+        a.needs_full_redraw = true
+        <<
+    }
+    a.ws_modal.browse_dir = target + ""
+    a.ws_modal.path_buf = target + ""
+    a.ws_modal.entries = ws_list_subdirs(&target)
+    a.ws_modal.sel = 0
+    a.ws_modal.scroll = 0
+    a.ws_modal.err_msg = ""
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) open_workspace(raw_path &string) bool {
+    target := ws_clean_dir_path(raw_path, &a.root_dir)
+    if target.len == 0 || !plat.fs_is_dir(&target) {
+        msg := fi18n.tr(a.locale, "forge.ws_not_dir")
+        a.ws_modal.err_msg = msg + ""
+        a.show_toast(fi18n.tr(a.locale, "forge.ws_title"), msg)
+        a.needs_full_redraw = true
+        << false
+    }
+    a.root_dir = target + ""
+    a.sidebar_open = true
+    a.cfg.show_sidebar = true
+    a.sidebar_scroll = 0
+    a.sidebar_sel = -1
+    fcore.config_push_recent_workspace($&a.cfg, &target)
+    a.refresh_sidebar()
+    a.reload_skins()
+    a.refresh_effective_theme()
+    a.ws_modal.open = false
+    a.ws_modal.err_msg = ""
+    a.ws_modal.browse_dir = target + ""
+    a.ws_modal.path_buf = target + ""
+    ws_nm := resolved_workspace_name(&target)
+    a.show_toast(fi18n.tr(a.locale, "forge.ws_opened"), ws_nm + " · " + str(a.workspace_files.len) + " files")
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) open_workspace_modal() {
+    $init_dir := ws_clean_dir_path(&a.root_dir, &plat.platform_initial_cwd())
+    if init_dir.len == 0 || !plat.fs_is_dir(&init_dir) {
+        init_dir = plat.platform_initial_cwd()
+    }
+    a.ws_modal.open = true
+    a.ws_modal.browse_dir = init_dir + ""
+    a.ws_modal.path_buf = init_dir + ""
+    a.ws_modal.entries = ws_list_subdirs(&init_dir)
+    a.ws_modal.sel = 0
+    a.ws_modal.scroll = 0
+    a.ws_modal.err_msg = ""
+    a.palette_open = false
+    a.quick_open = false
+    a.goto_open = false
+    a.save_as_open = false
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) open_workspace_native() bool {
+    $start := a.root_dir + ""
+    if a.ws_modal.open && a.ws_modal.browse_dir.len > 0 {
+        start = a.ws_modal.browse_dir + ""
+    }
+    start = ws_clean_dir_path(&start, &plat.platform_initial_cwd())
+    prompt := fi18n.tr(a.locale, "forge.ws_title")
+    picked := plat.platform_pick_folder(&start, &prompt)
+    if picked.len > 0 {
+        << a.open_workspace(&picked)
+    }
+    if !a.ws_modal.open && plat.platform_is_xuos() {
+        a.open_workspace_modal()
+    }
+    << false
+}
+
+pub fn ws_modal_ime_caret(a &ForgeApp, fonts $&frend.FontContext, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    ws_modal_bounds(a.width, a.height, $&px, $&py, $&pw, $&ph)
+    tw := fonts.ui_text_width(11.0, &a.ws_modal.path_buf)
+    *out_x = fcore.clamp_i(px + 24 + tw, px + 20, px + pw - 116)
+    *out_y = py + 54
+    *out_w = 2
+    *out_h = 18
+}
+
+fn ws_enter_entry(a $&ForgeApp, idx int) {
+    if idx < 0 || idx >= a.ws_modal.entries.len { << }
+    nm := a.ws_modal.entries[idx]
+    if nm == ".." {
+        parent := ws_parent_dir(&a.ws_modal.browse_dir)
+        if parent.len > 0 { ws_modal_navigate_to(a, &parent) }
+        <<
+    }
+    full := plat.plat_join_path(&a.ws_modal.browse_dir, &nm)
+    ws_modal_navigate_to(a, &full)
+}
+
+pub fn render_workspace_modal(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    ws_modal_bounds(app.width, app.height, $&px, $&py, $&pw, $&ph)
+    th := &app.theme
+    bdr := fcore.effective_border_rgb(th)
+    cr := fcore.clamp_i(th.corner_radius, 4, 12)
+    ir := fcore.clamp_i(th.corner_radius, 3, 7)
+    loc := app.locale
+
+    raster.fill_rect_alpha(0, 0, app.width, app.height, 0x000000, fcore.sel_i(th.is_dark, 72, 34))
+    raster.fill_soft_shadow(px, py, pw, ph, cr, 16, fcore.sel_i(th.is_dark, 124, 58))
+    raster.fill_rounded_rect(px, py, pw, ph, cr, th.elevated_bg)
+    raster.draw_rounded_border(px, py, pw, ph, cr, bdr)
+
+    raster.fill_rounded_top_rect(px + 1, py + 1, pw - 2, 35, fcore.max_i(2, cr - 1), th.surface_bg)
+    raster.fill_rect(px + 1, py + 36, pw - 2, 1, bdr)
+    ttl := fi18n.tr(loc, "forge.ws_title")
+    _ := fonts.draw_ui_text_cy(raster, px + 16, py + 1, 35, 12.0, th.fg_rgb, 255, true, &ttl, px + 10, py + 1, px + pw - 42, py + 36)
+    cl_hov := fcore.rect_contains(px + pw - 34, py + 6, 24, 24, app.hover_x, app.hover_y)
+    if cl_hov { raster.fill_rounded_rect(px + pw - 34, py + 6, 24, 24, 4, th.elevated_bg) }
+    raster.draw_vec_close(px + pw - 22, py + 18, 4, fcore.sel_i(cl_hov, th.fg_rgb, th.muted_rgb))
+
+    // Editable path box + native Browse button
+    draw_input_box(raster, fonts, th, px + 16, py + 48, pw - 126, 30, ir, &app.ws_modal.path_buf, fi18n.tr(loc, "forge.ws_ph"), true, true)
+    draw_tonal_btn(raster, fonts, th, px + pw - 102, py + 48, 86, 30, ir, fi18n.tr(loc, "forge.ws_browse_btn"), !plat.platform_is_xuos(), app.hover_x, app.hover_y)
+
+    // Quick-jump chips: Home, Up, Recent
+    $cxs := []int{}
+    $cws := []int{}
+    $clbls := []string{}
+    $cpaths := []string{}
+    ws_chip_bounds(fonts, app, px, py, pw, $&cxs, $&cws, $&clbls, $&cpaths)
+    for ci in 0:cxs.len {
+        en := cpaths[ci].len > 0
+        draw_tonal_btn(raster, fonts, th, cxs[ci], py + 88, cws[ci], 24, ir, clbls[ci] + "", en, app.hover_x, app.hover_y)
+    }
+
+    // Subdirectory list box
+    $lx := 0
+    $ly := 0
+    $lw := 0
+    $lh := 0
+    ws_list_box_bounds(px, py, pw, ph, $&lx, $&ly, $&lw, $&lh)
+    raster.fill_rounded_rect(lx, ly, lw, lh, ir, th.canvas_bg)
+    raster.draw_rounded_border(lx, ly, lw, lh, ir, bdr)
+
+    if app.ws_modal.entries.len == 0 {
+        emsg := fi18n.tr(loc, "forge.ws_empty_dir")
+        ew := fonts.ui_text_width(11.5, &emsg)
+        _ := fonts.draw_ui_text_cy(raster, lx + (lw - ew) / 2, ly, lh, 11.5, th.muted_rgb, 210, false, &emsg, lx + 8, ly + 8, lx + lw - 8, ly + lh - 8)
+    } else {
+        max_vis := fcore.max_i(1, (lh - 8) / WS_ROW_H)
+        $i := 0
+        while i < max_vis && app.ws_modal.scroll + i < app.ws_modal.entries.len {
+            idx := app.ws_modal.scroll + i
+            nm := app.ws_modal.entries[idx]
+            ry := ly + 4 + i * WS_ROW_H
+            is_sel := idx == app.ws_modal.sel
+            is_hov := fcore.rect_contains(lx + 4, ry, lw - 8, WS_ROW_H, app.hover_x, app.hover_y)
+            if is_sel {
+                raster.fill_rounded_rect(lx + 4, ry + 1, lw - 8, WS_ROW_H - 2, fcore.clamp_i(ir, 3, 6), fcore.blend_rgb(th.accent_rgb, th.elevated_bg, 42))
+            } else if is_hov {
+                raster.fill_rounded_rect(lx + 4, ry + 1, lw - 8, WS_ROW_H - 2, fcore.clamp_i(ir, 3, 6), fcore.blend_rgb(th.fg_rgb, th.canvas_bg, 18))
+            }
+            fcol := fcore.sel_i(is_sel, th.accent_rgb, fcore.blend_rgb(th.accent_rgb, th.muted_rgb, 110))
+            raster.draw_vec_folder(lx + 14, ry + (WS_ROW_H - 9) / 2, fcol, nm == "..")
+            tcol := fcore.sel_i(is_sel || is_hov, th.fg_rgb, fcore.blend_rgb(th.fg_rgb, th.muted_rgb, 80))
+            _ := fonts.draw_ui_text_cy(raster, lx + 32, ry, WS_ROW_H, 12.0, tcol, 245, is_sel, &nm, lx + 30, ry, lx + lw - 12, ry + WS_ROW_H)
+            i += 1
+        }
+    }
+
+    if app.ws_modal.err_msg.len > 0 {
+        em := app.ws_modal.err_msg + ""
+        _ := fonts.draw_ui_text_cy(raster, px + 18, py + ph - 98, 18, 11.0, th.diag_err_rgb, 250, true, &em, px + 14, py + ph - 99, px + pw - 16, py + ph - 78)
+    }
+
+    btn_y := py + ph - 72
+    draw_tonal_btn(raster, fonts, th, px + pw - 208, btn_y, 88, 28, ir, fi18n.tr(loc, "forge.btn_cancel"), true, app.hover_x, app.hover_y)
+    can_open := strings.trim_space(&app.ws_modal.path_buf).len > 0
+    draw_primary_btn(raster, fonts, th, px + pw - 112, btn_y, 96, 28, ir, fi18n.tr(loc, "forge.ws_open_btn"), can_open, app.hover_x, app.hover_y)
+
+    raster.fill_rect(px + 1, py + ph - 34, pw - 2, 1, bdr)
+    kh := fi18n.tr(loc, "forge.ws_keys")
+    _ := fonts.draw_ui_text_cy(raster, px + 16, py + ph - 33, 32, 10.5, th.muted_rgb, 225, false, &kh, px + 12, py + ph - 33, px + pw - 12, py + ph - 1)
+}
+
+pub fn handle_workspace_modal_click(a $&ForgeApp, mx int, my int, fonts $&frend.FontContext) bool {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    ws_modal_bounds(a.width, a.height, $&px, $&py, $&pw, $&ph)
+    if !fcore.rect_contains(px, py, pw, ph, mx, my) || fcore.rect_contains(px + pw - 34, py + 6, 24, 24, mx, my) {
+        a.ws_modal.open = false
+        a.needs_full_redraw = true
+        << true
+    }
+    if fcore.rect_contains(px + pw - 102, py + 48, 86, 30, mx, my) {
+        if !plat.platform_is_xuos() {
+            _ := a.open_workspace_native()
+        }
+        << true
+    }
+    if my >= py + 88 && my <= py + 112 {
+        $cxs := []int{}
+        $cws := []int{}
+        $clbls := []string{}
+        $cpaths := []string{}
+        ws_chip_bounds(fonts, a, px, py, pw, $&cxs, $&cws, $&clbls, $&cpaths)
+        for ci in 0:cxs.len {
+            if mx >= cxs[ci] && mx < cxs[ci] + cws[ci] {
+                if cpaths[ci].len > 0 {
+                    if ci <= 1 { ws_modal_navigate_to(a, &cpaths[ci]) }
+                    else { _ := a.open_workspace(&cpaths[ci]) }
+                }
+                << true
+            }
+        }
+    }
+    $lx := 0
+    $ly := 0
+    $lw := 0
+    $lh := 0
+    ws_list_box_bounds(px, py, pw, ph, $&lx, $&ly, $&lw, $&lh)
+    if fcore.rect_contains(lx, ly + 4, lw, lh - 8, mx, my) {
+        row := a.ws_modal.scroll + (my - (ly + 4)) / WS_ROW_H
+        if row >= 0 && row < a.ws_modal.entries.len {
+            ws_enter_entry(a, row)
+        }
+        << true
+    }
+    btn_y := py + ph - 72
+    if my >= btn_y && my <= btn_y + 28 {
+        if mx >= px + pw - 208 && mx < px + pw - 120 {
+            a.ws_modal.open = false
+            a.needs_full_redraw = true
+        } else if mx >= px + pw - 112 && mx < px + pw - 16 {
+            buf_copy := a.ws_modal.path_buf + ""
+            _ := a.open_workspace(&buf_copy)
+        }
+        << true
+    }
+    << true
+}
+
+pub fn handle_workspace_modal_text(a $&ForgeApp, text &string) bool {
+    if !a.ws_modal.open { << false }
+    pasted := clean_single_line_paste(text, 240 - a.ws_modal.path_buf.len)
+    if pasted.len > 0 {
+        a.ws_modal.path_buf = a.ws_modal.path_buf + pasted
+        a.ws_modal.err_msg = ""
+        a.needs_full_redraw = true
+    }
+    << true
+}
+
+pub fn handle_workspace_modal_key(a $&ForgeApp, code int, mods int) bool {
+    if !a.ws_modal.open { << false }
+    has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
+    if code == 27 {
+        a.ws_modal.open = false
+    } else if has_cmd && (code == 99 || code == 67) {
+        _ := plat.host_clipboard_set(&a.ws_modal.path_buf)
+    } else if has_cmd && (code == 118 || code == 86) {
+        clip := plat.host_clipboard_get()
+        pasted := clean_single_line_paste(&clip, 240 - a.ws_modal.path_buf.len)
+        if pasted.len > 0 {
+            a.ws_modal.path_buf = a.ws_modal.path_buf + pasted
+            a.ws_modal.err_msg = ""
+        }
+    } else if has_cmd && (code == 8 || code == 127) {
+        a.ws_modal.path_buf = ""
+        a.ws_modal.err_msg = ""
+    } else if code == 8 || code == 127 {
+        a.ws_modal.path_buf = utf8_pop_char(&a.ws_modal.path_buf)
+        a.ws_modal.err_msg = ""
+    } else if code == fcore.KEY_UP {
+        a.ws_modal.sel = fcore.max_i(0, a.ws_modal.sel - 1)
+        if a.ws_modal.sel < a.ws_modal.scroll { a.ws_modal.scroll = a.ws_modal.sel }
+    } else if code == fcore.KEY_DOWN {
+        if a.ws_modal.entries.len > 0 {
+            a.ws_modal.sel = fcore.clamp_i(a.ws_modal.sel + 1, 0, a.ws_modal.entries.len - 1)
+            $px := 0
+            $py := 0
+            $pw := 0
+            $ph := 0
+            $lx := 0
+            $ly := 0
+            $lw := 0
+            $lh := 0
+            ws_modal_bounds(a.width, a.height, $&px, $&py, $&pw, $&ph)
+            ws_list_box_bounds(px, py, pw, ph, $&lx, $&ly, $&lw, $&lh)
+            vis := fcore.max_i(1, (lh - 8) / WS_ROW_H)
+            if a.ws_modal.sel >= a.ws_modal.scroll + vis {
+                a.ws_modal.scroll = a.ws_modal.sel - vis + 1
+            }
+        }
+    } else if code == fcore.KEY_PGUP {
+        a.ws_modal.sel = fcore.max_i(0, a.ws_modal.sel - 6)
+        a.ws_modal.scroll = fcore.max_i(0, a.ws_modal.scroll - 6)
+    } else if code == fcore.KEY_PGDN {
+        if a.ws_modal.entries.len > 0 {
+            a.ws_modal.sel = fcore.clamp_i(a.ws_modal.sel + 6, 0, a.ws_modal.entries.len - 1)
+        }
+    } else if code == 9 || code == fcore.KEY_RIGHT {
+        ws_enter_entry(a, a.ws_modal.sel)
+    } else if code == 10 || code == 13 {
+        buf_copy := a.ws_modal.path_buf + ""
+        _ := a.open_workspace(&buf_copy)
+    } else if !has_cmd && code >= 32 && code < 127 && a.ws_modal.path_buf.len < 240 {
+        a.ws_modal.path_buf = a.ws_modal.path_buf + fcore.ascii_char(code)
+        a.ws_modal.err_msg = ""
+    }
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn handle_workspace_modal_wheel(a $&ForgeApp, delta_y int) bool {
+    if !a.ws_modal.open || delta_y == 0 { << false }
+    max_s := fcore.max_i(0, a.ws_modal.entries.len - 1)
+    a.ws_modal.scroll = fcore.clamp_i(a.ws_modal.scroll - delta_y, 0, max_s)
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn workspace_modal_cursor_shape(a &ForgeApp, mx int, my int) int {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    ws_modal_bounds(a.width, a.height, $&px, $&py, $&pw, $&ph)
+    if fcore.rect_contains(px + 16, py + 48, pw - 126, 30, mx, my) { << fcore.CUR_TEXT }
+    $lx := 0
+    $ly := 0
+    $lw := 0
+    $lh := 0
+    ws_list_box_bounds(px, py, pw, ph, $&lx, $&ly, $&lw, $&lh)
+    if fcore.rect_contains(px + pw - 34, py + 6, 24, 24, mx, my) ||
+       fcore.rect_contains(px + pw - 102, py + 48, 86, 30, mx, my) ||
+       (my >= py + 88 && my <= py + 112 && mx >= px + 16 && mx < px + pw - 16) ||
+       fcore.rect_contains(lx, ly + 4, lw, lh - 8, mx, my) ||
+       fcore.rect_contains(px + pw - 208, py + ph - 72, 192, 28, mx, my) {
+        << fcore.CUR_POINTER
+    }
+    << fcore.CUR_ARROW
+}
+
+pub fn (a $&ForgeApp) handle_dropped_paths(paths &[]string, fonts &frend.FontContext) bool {
+    a.drop_hovering = false
+    if paths.len == 0 {
+        a.needs_full_redraw = true
+        << false
+    }
+    a.ws_modal.open = false
+    a.palette_open = false
+    a.quick_open = false
+
+    empty_base := ""
+    $opened_files := 0
+    $opened_dirs := 0
+    $last_file := ""
+    for i in 0:paths.len {
+        raw := paths[i]
+        p := ws_clean_dir_path(&raw, &empty_base)
+        if p.len == 0 { -> }
+        if plat.fs_is_dir(&p) {
+            if a.open_workspace(&p) { opened_dirs += 1 }
+        } else if plat.fs_exists(&p) {
+            a.open_file(p + "", 0, 0, fonts)
+            opened_files += 1
+            last_file = p
+        }
+    }
+    if opened_files > 1 {
+        a.show_toast(fi18n.tr(a.locale, "forge.drop_opened"), str(opened_files) + " " + fi18n.tr(a.locale, "forge.drop_files_unit"))
+    } else if opened_files == 1 && opened_dirs == 0 {
+        a.show_toast(fi18n.tr(a.locale, "forge.drop_opened"), fcore.path_basename(&last_file))
+    }
+    a.needs_full_redraw = true
+    << opened_files > 0 || opened_dirs > 0
+}
+
+pub fn render_drop_overlay(raster $&plat.SwRaster, fonts $&frend.FontContext, a &ForgeApp) {
+    th := &a.theme
+    cr := fcore.clamp_i(th.corner_radius + 4, 8, 16)
+    raster.fill_rect_alpha(0, 0, a.width, a.height, th.canvas_bg, 115)
+    if a.width > 40 && a.height > 40 {
+        raster.draw_rounded_border(14, 14, a.width - 28, a.height - 28, cr, th.accent_rgb)
+        raster.draw_rounded_border(15, 15, a.width - 30, a.height - 30, fcore.max_i(4, cr - 1), th.accent_rgb)
+    }
+    cw := fcore.min_i(400, a.width - 48)
+    ch := 108
+    cx := (a.width - cw) / 2
+    cy := (a.height - ch) / 2
+    raster.fill_soft_shadow(cx, cy, cw, ch, cr, 16, fcore.sel_i(th.is_dark, 128, 60))
+    raster.fill_rounded_rect(cx, cy, cw, ch, cr, th.elevated_bg)
+    raster.draw_rounded_border(cx, cy, cw, ch, cr, th.accent_rgb)
+    fonts.draw_icon_centered(raster, cx + (cw - 32) / 2, cy + 16, 32, 26, 20.0, th.accent_rgb, 255, frend.XI_FOLDER_OPEN, 0)
+    ttl := fi18n.tr(a.locale, "forge.drop_title")
+    tw := fonts.ui_text_width(14.0, &ttl)
+    _ := fonts.draw_ui_text_cy(raster, cx + (cw - tw) / 2, cy + 44, 24, 14.0, th.fg_rgb, 255, true, &ttl, cx + 12, cy + 42, cx + cw - 12, cy + 70)
+    sub := fi18n.tr(a.locale, "forge.drop_sub")
+    sw := fonts.ui_text_width(11.0, &sub)
+    sx := fcore.max_i(cx + 14, cx + (cw - sw) / 2)
+    _ := fonts.draw_ui_text_cy(raster, sx, cy + 70, 22, 11.0, th.muted_rgb, 235, false, &sub, cx + 12, cy + 68, cx + cw - 12, cy + 96)
+}
+
+fn resolve_abs_path(path &string, base_dir &string) string {
+    $tr := strings.trim_space(path)
+    if tr.len == 0 { << "" }
+    tr = plat.platform_expand_path(&tr)
+    is_win_abs := tr.len >= 3 && (tr[1] & 255) == 58
+    if !fcore.starts_with(&tr, "/") && !is_win_abs {
+        $b := *base_dir + ""
+        if b.len == 0 || b == "." { b = plat.platform_initial_cwd() }
+        tr = plat.plat_join_path(&b, &tr)
+    }
+    << fcore.normalize_rel_path(&tr)
+}
+
+pub fn (a &ForgeApp) snapshot_session() fcore.ForgeSession {
+    cwd := plat.platform_initial_cwd()
+    $sess := fcore.session_default()
+    sess.workspace = ws_clean_dir_path(&a.root_dir, &cwd)
+    sess.split_ratio_permille = fcore.clamp_i(a.split_ratio_permille, 150, 850)
+    sess.sidebar_open = a.sidebar_open
+    sess.sidebar_w = fcore.clamp_i(a.sidebar_w, 160, 560)
+    sess.has_sidebar_state = true
+    $act_mapped := 0
+    $spl_mapped := 0
+    for i in 0:a.panes.len {
+        p := &a.panes[i]
+        if p.doc.is_untitled || p.doc.path.len == 0 { -> }
+        if sess.tabs.len >= fcore.SESSION_MAX_TABS { <- }
+        abs_p := resolve_abs_path(&p.doc.path, &cwd)
+        if abs_p.len == 0 { -> }
+        $pr := 0
+        $pc := 0
+        p.doc.primary_line_col($&pr, $&pc)
+        idx := sess.tabs.len
+        sess.tabs.push(fcore.SessionTab{
+            path: abs_p,
+            line: pr + 1,
+            col: pc + 1,
+            scroll_y: fcore.max_i(0, p.scroll_y)
+        })
+        if i == a.active_pane { act_mapped = idx }
+        if i == a.split_pane { spl_mapped = idx }
+    }
+    sess.active_tab = act_mapped
+    sess.split_tab = spl_mapped
+    sess.split_open = a.split_open && sess.tabs.len >= 2
+    << sess
+}
+
+pub fn (a &ForgeApp) session_fingerprint() string {
+    $fp := a.root_dir + "|" + str(a.active_pane) + "|" + fcore.sel_s(a.split_open, "1", "0") + "|" + str(a.split_pane) + "|" + fcore.sel_s(a.sidebar_open, "1", "0") + "|" + str(a.sidebar_w)
+    for i in 0:a.panes.len {
+        p := &a.panes[i]
+        if !p.doc.is_untitled && p.doc.path.len > 0 {
+            fp = fp + "|" + p.doc.path
+        }
+    }
+    << fp
+}
+
+pub fn (a &ForgeApp) save_session_to_disk() bool {
+    sess := a.snapshot_session()
+    txt := fcore.serialize_session_xun(&sess)
+    << plat.platform_save_session(&txt)
+}
+
+pub fn (a $&ForgeApp) restore_session(sess &fcore.ForgeSession, restore_workspace bool, restore_files bool, fonts &frend.FontContext) int {
+    if restore_workspace && sess.workspace.len > 0 && plat.fs_is_dir(&sess.workspace) {
+        a.root_dir = fcore.normalize_rel_path(&sess.workspace)
+        a.refresh_sidebar()
+        a.reload_skins()
+        a.refresh_effective_theme()
+    }
+    if sess.has_sidebar_state && a.cfg.chrome_style != fcore.CHROME_ZEN {
+        a.sidebar_open = sess.sidebar_open
+        a.cfg.show_sidebar = sess.sidebar_open
+        a.sidebar_w = fcore.clamp_i(sess.sidebar_w, 160, 560)
+    }
+    $restored := 0
+    if restore_files && sess.tabs.len > 0 {
+        $idx_map := []int{}
+        for i in 0:sess.tabs.len {
+            t := &sess.tabs[i]
+            if t.path.len > 0 && plat.fs_exists(&t.path) && !plat.fs_is_dir(&t.path) {
+                a.open_file(t.path + "", t.line, t.col, fonts)
+                pi := a.active_pane_index()
+                if pi >= 0 {
+                    max_sc := fcore.max_i(0, a.panes[pi].doc.line_count() - 1)
+                    a.panes[pi].scroll_y = fcore.clamp_i(t.scroll_y, 0, max_sc)
+                }
+                idx_map.push(pi)
+                restored += 1
+            } else {
+                idx_map.push(-1)
+            }
+        }
+        if restored > 0 {
+            if sess.active_tab >= 0 && sess.active_tab < idx_map.len && idx_map[sess.active_tab] >= 0 {
+                a.active_pane = idx_map[sess.active_tab]
+            }
+            if sess.split_open && a.panes.len >= 2 {
+                a.split_open = true
+                a.split_ratio_permille = fcore.clamp_i(sess.split_ratio_permille, 150, 850)
+                if sess.split_tab >= 0 && sess.split_tab < idx_map.len && idx_map[sess.split_tab] >= 0 {
+                    a.split_pane = idx_map[sess.split_tab]
+                } else {
+                    a.split_pane = fcore.sel_i(a.active_pane == 0, 1, 0)
+                }
+            }
+        }
+    }
+    a.needs_full_redraw = true
+    << restored
+}

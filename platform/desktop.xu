@@ -20,6 +20,8 @@ pub struct HostDesktopWindow {
     pub rgba_valid bool
     pub last_btns int
     pub pending_text []string
+    pub pending_drops []string
+    pub drop_hovering bool
     pub last_title string
     pub last_focused bool
     pub last_drag_ok bool
@@ -136,6 +138,8 @@ pub fn host_desktop_window_empty() HostDesktopWindow {
         rgba_valid: false,
         last_btns: 0,
         pending_text: []string{},
+        pending_drops: []string{},
+        drop_hovering: false,
         last_title: "",
         last_focused: true,
         last_drag_ok: true,
@@ -236,6 +240,7 @@ pub fn host_desktop_pixel_scale(h &HostDesktopWindow) int {
 }
 
 pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) bool {
+    host_drop_pre_init()
     win := window.open_borderless(*title + "", w, h_px, true, true) >>> (err) {
         println("[FORGE] Native window open failed: " + err.msg())
         println("[FORGE] Run with --headless / --screenshot / --smoke if no display is available.")
@@ -256,6 +261,8 @@ pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) 
     h.rgba = []u8{}
     h.rgba_valid = false
     h.pending_text = []string{}
+    h.pending_drops = []string{}
+    h.drop_hovering = false
     h.last_title = *title + ""
     h.last_focused = true
     h.last_drag_ok = true
@@ -268,6 +275,7 @@ pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) 
     set_fb_dpr(sc0)
     h.rgba.resize_zero(w * h_px * sc0 * sc0 * 4)
     _ := host_gpu_init($&h.gpu, &h.wins[0])
+    host_drop_attach()
     << true
 }
 
@@ -350,6 +358,7 @@ pub fn host_desktop_set_cursor(h $&HostDesktopWindow, shape int) {
 
 pub fn host_desktop_close(h $&HostDesktopWindow) {
     h.active = false
+    host_drop_detach()
     host_gpu_close($&h.gpu)
     if h.wins.len > 0 {
         w := $&h.wins[0]
@@ -360,6 +369,8 @@ pub fn host_desktop_close(h $&HostDesktopWindow) {
     h.rgba = []u8{}
     h.rgba_valid = false
     h.pending_text = []string{}
+    h.pending_drops = []string{}
+    h.drop_hovering = false
 }
 
 pub fn host_desktop_present_rows(h $&HostDesktopWindow, raster $&SwRaster, src_y0 int, src_y1 int) {
@@ -589,15 +600,27 @@ fn hd_sanitize_text_input(raw &string) string {
 
 pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
     h.pending_text = []string{}
+    h.pending_drops = []string{}
     if !h.active || h.wins.len == 0 { << "" }
     _ := window.pump() >>> (err) {
         _ := err
         << ""
     }
     _ := req_exit
+    $out := ""
+    hov := host_drop_is_hovering()
+    if hov != h.drop_hovering {
+        h.drop_hovering = hov
+        hd_push_ev($&out, 15, 0, 0, fcore.sel_i(hov, 1, 0))
+    }
+    drops := host_drop_take_paths()
+    if drops.len > 0 {
+        for di in 0:drops.len { h.pending_drops.push(drops[di] + "") }
+        hd_push_ev($&out, 14, 0, 0, h.pending_drops.len)
+    }
     st := h.wins[0].state() >>> (err) {
         _ := err
-        << ""
+        << out
     }
     cur_w := fb_w()
     cur_h := fb_h()
@@ -605,7 +628,6 @@ pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
     $lh := st.height
     if lw <= 0 { lw = cur_w }
     if lh <= 0 { lh = cur_h }
-    $out := ""
     if st.focused != h.last_focused {
         h.last_focused = st.focused
         hd_push_ev($&out, 10, 0, 0, fcore.sel_i(st.focused, 1, 0))

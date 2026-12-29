@@ -59,6 +59,7 @@ fn (a $&ForgeApp) replace_current_or_jump_with_fonts(fonts &frend.FontContext) {
 }
 
 pub fn handle_overlay_text(a $&ForgeApp, text &string) bool {
+    if a.ws_modal.open { << handle_workspace_modal_text(a, text) }
     if a.save_as_open { << handle_save_as_text(a, text) }
     if a.is_studio_text_focused() {
         << handle_skin_studio_text(a, text)
@@ -126,6 +127,7 @@ fn step_list_query_key(code int, has_cmd bool, query $&string, sel $&int, total 
 pub fn handle_overlay_key(a $&ForgeApp, code int, mods int, fonts &frend.FontContext) bool {
     has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
     has_shift := (mods & fcore.MOD_SHIFT) != 0
+    if a.ws_modal.open { << handle_workspace_modal_key(a, code, mods) }
     if a.save_as_open { << handle_save_as_key(a, code, mods) }
     if a.is_studio_text_focused() {
         << handle_skin_studio_key(a, code, mods)

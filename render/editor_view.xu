@@ -90,37 +90,81 @@ fn draw_line_squiggle(raster $&plat.SwRaster, x0 int, x1 int, y int, rgb int) {
     }
 }
 
+pub fn minimap_slider_metrics(
+    vp &EditorViewport,
+    cfg &fcore.ForgeConfig,
+    lc int,
+    ch int,
+    scroll_y int,
+    out_mm_x $&int,
+    out_mm_w $&int,
+    out_band_y $&int,
+    out_band_h $&int,
+    out_start_l $&int,
+    out_max_travel $&int
+) bool {
+    mm_w := minimap_width(cfg, vp.w)
+    if mm_w <= 0 || lc <= 0 { << false }
+    px_per_line := 2
+    max_vis := visible_line_capacity(vp, ch)
+    max_mm_lines := fcore.max_i(1, (vp.h - 4) / px_per_line)
+    max_sc := fcore.max_i(0, lc - max_vis)
+    clamped_sy := fcore.clamp_i(scroll_y, 0, max_sc)
+    band_h := fcore.clamp_i(fcore.min_i(max_vis, lc) * px_per_line, 14, fcore.max_i(14, vp.h - 4))
+    full_travel := fcore.max_i(0, (vp.h - 4) - band_h)
+    $start_l := 0
+    $max_travel := full_travel
+    $div_sc := fcore.max_i(1, max_sc)
+    if div_sc <= 0 { div_sc = 1 }
+    if lc <= max_mm_lines {
+        max_travel = fcore.min_i(max_sc * px_per_line, full_travel)
+    } else if max_sc > 0 {
+        start_l = (clamped_sy * (lc - max_mm_lines)) / div_sc
+    }
+    $band_y := vp.y + 2
+    if max_sc > 0 && max_travel > 0 {
+        band_y = vp.y + 2 + (clamped_sy * max_travel) / div_sc
+    }
+    *out_mm_x = vp.x + vp.w - mm_w
+    *out_mm_w = mm_w
+    *out_band_y = band_y
+    *out_band_h = band_h
+    *out_start_l = start_l
+    *out_max_travel = max_travel
+    << true
+}
+
 fn render_minimap(
     raster $&plat.SwRaster,
     th &fcore.EditorTheme,
     cfg &fcore.ForgeConfig,
+    vp &EditorViewport,
     doc &ftext.TextDocument,
-    mm_x int,
-    vp_y int,
-    mm_w int,
-    vp_h int,
+    ch int,
     scroll_y int,
-    max_vis int,
-    lex_states &[]int
+    lex_states &[]int,
+    mm_hot int
 ) {
-    bdr_col := fcore.effective_border_rgb(th)
-    raster.fill_rect(mm_x, vp_y, mm_w, vp_h, th.surface_bg)
-    raster.fill_rect(mm_x, vp_y, 1, vp_h, bdr_col)
-    lc := doc.table.line_count()
-    px_per_line := 2
-    max_mm_lines := fcore.max_i(1, vp_h / px_per_line)
+    $mm_x := 0
+    $mm_w := 0
+    $band_y := 0
+    $band_h := 0
     $start_l := 0
-    if lc > max_mm_lines {
-        $denom := fcore.max_i(1, lc - max_vis)
-        if denom <= 0 { denom = 1 }
-        ratio := fcore.clamp_i(scroll_y, 0, denom)
-        start_l = (ratio * (lc - max_mm_lines)) / denom
+    $max_travel := 0
+    lc := doc.table.line_count()
+    if !minimap_slider_metrics(vp, cfg, lc, ch, scroll_y, $&mm_x, $&mm_w, $&band_y, $&band_h, $&start_l, $&max_travel) {
+        <<
     }
-    band_y := vp_y + fcore.max_i(2, (scroll_y - start_l) * px_per_line)
-    band_h := fcore.clamp_i(max_vis * px_per_line, 14, fcore.max_i(14, vp_h - 4))
+    bdr_col := fcore.effective_border_rgb(th)
+    raster.fill_rect(mm_x, vp.y, mm_w, vp.h, th.surface_bg)
+    raster.fill_rect(mm_x, vp.y, 1, vp.h, bdr_col)
+    px_per_line := 2
+    max_mm_lines := fcore.max_i(1, (vp.h - 4) / px_per_line)
     band_r := fcore.min_i(4, th.corner_radius)
-    raster.fill_rounded_rect_alpha(mm_x + 3, band_y, mm_w - 6, band_h, band_r, th.accent_rgb, 28)
-    raster.draw_rounded_border(mm_x + 3, band_y, mm_w - 6, band_h, band_r, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 65))
+    fill_a := fcore.sel_i(mm_hot == 2, 74, fcore.sel_i(mm_hot == 1, 50, 28))
+    bdr_mix := fcore.sel_i(mm_hot == 2, 160, fcore.sel_i(mm_hot == 1, 110, 65))
+    raster.fill_rounded_rect_alpha(mm_x + 3, band_y, mm_w - 6, band_h, band_r, th.accent_rgb, fill_a)
+    raster.draw_rounded_border(mm_x + 3, band_y, mm_w - 6, band_h, band_r, fcore.blend_rgb(th.accent_rgb, th.surface_bg, bdr_mix))
 
     $i := 0
     while i < max_mm_lines && start_l + i < lc {
@@ -130,7 +174,7 @@ fn render_minimap(
             $st := fsyn.LEX_NORMAL
             if li < lex_states.len { st = lex_states[li] }
             spans := fsyn.lex_line_state(doc.lang_id, &ln, $&st)
-            ly := vp_y + 2 + i * px_per_line
+            ly := vp.y + 2 + i * px_per_line
             if spans.len > 0 {
                 for si in 0:spans.len {
                     sp := spans[si]
@@ -148,7 +192,6 @@ fn render_minimap(
         }
         i += 1
     }
-    _ := cfg
 }
 
 fn render_wrapped_lines(
@@ -401,7 +444,8 @@ pub fn render_editor_canvas(
     cursor_on bool,
     lex_states &[]int,
     bg_img &plat.BgImage,
-    sb_hot bool
+    sb_hot bool,
+    mm_hot int
 ) {
     bdr_col := fcore.effective_border_rgb(th)
     lc := doc.table.line_count()
@@ -675,7 +719,7 @@ pub fn render_editor_canvas(
 
     // Minimap
     if mm_w > 0 {
-        render_minimap(raster, th, cfg, doc, vp.x + vp.w - mm_w, vp.y, mm_w, vp.h, scroll_y, max_vis, lex_states)
+        render_minimap(raster, th, cfg, vp, doc, ch, scroll_y, lex_states, mm_hot)
     }
 
     // Vertical scrollbar honoring scrollbar_style & hover/drag highlight

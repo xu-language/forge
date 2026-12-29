@@ -4,6 +4,7 @@ $hosted !wasi
 fcore #forge/core
 #os
 #os/exec
+#strings
 
 fn try_stat_ex(path string, ok $&bool) os.StatInfo {
     st := os.stat_ex(path) >>> (err) {
@@ -245,4 +246,99 @@ pub fn exec_external_cmd(
     *out_stdout = <-out_ch
     *out_stderr = <-err_ch
     << exit_code
+}
+
+fn find_exe_in_path(name &string) string {
+    path_env := os.getenv("PATH")
+    dirs := split_path_list(&path_env)
+    for di in 0:dirs.len {
+        cand := plat_join_path(&dirs[di], name)
+        if fs_exists(&cand) && !fs_is_dir(&cand) { << cand }
+    }
+    << ""
+}
+
+fn trim_picked_folder(raw &string) string {
+    $s := strings.trim_space(raw)
+    if s.len == 0 { << "" }
+    while s.len > 1 {
+        last := s[s.len - 1] & 255
+        if last == 47 || last == 92 {
+            if s.len == 3 && (s[1] & 255) == 58 { <- }
+            s = s[0 : s.len - 1]
+        } else {
+            <-
+        }
+    }
+    << s
+}
+
+fn escape_ps_single(s &string) string {
+    $out := ""
+    for i in 0:s.len {
+        ch := (*s)[i] & 255
+        if ch == 39 {
+            out.push_byte(39)
+            out.push_byte(39)
+        } else {
+            out.push_byte(ch)
+        }
+    }
+    << out
+}
+
+pub fn platform_pick_folder(start_dir &string, prompt &string) string {
+    os_id := xu_target_os()
+    $out_s := ""
+    $err_s := ""
+    cwd := ""
+    $start := *start_dir + ""
+    if start.len > 0 && !fs_is_dir(&start) { start = "" }
+
+    if os_id == PLAT_MACOS {
+        prog := "/usr/bin/osascript"
+        if !fs_exists(&prog) { << "" }
+        script := "on run argv\nset p to item 1 of argv\nset d to item 2 of argv\nif d is not \"\" then\ntry\nset chosen to choose folder with prompt p default location (POSIX file d)\nreturn POSIX path of chosen\nend try\nend if\ntry\nset chosen to choose folder with prompt p\nreturn POSIX path of chosen\non error\nreturn \"\"\nend try\nend run"
+        argv := ["-e", script, "--", *prompt + "", start]
+        rc := exec_external_cmd(&prog, &argv, &cwd, $&out_s, $&err_s)
+        if rc != 0 { << "" }
+        << trim_picked_folder(&out_s)
+    }
+
+    if os_id == PLAT_LINUX {
+        zen := find_exe_in_path(&"zenity")
+        if zen.len > 0 {
+            $argv := ["--file-selection", "--directory", "--title=" + *prompt]
+            if start.len > 0 { argv.push("--filename=" + start + "/") }
+            rc := exec_external_cmd(&zen, &argv, &cwd, $&out_s, $&err_s)
+            if rc != 0 { << "" }
+            << trim_picked_folder(&out_s)
+        }
+        kd := find_exe_in_path(&"kdialog")
+        if kd.len > 0 {
+            $argv := ["--getexistingdirectory"]
+            if start.len > 0 { argv.push(start) }
+            else { argv.push(".") }
+            argv.push("--title")
+            argv.push(*prompt + "")
+            rc := exec_external_cmd(&kd, &argv, &cwd, $&out_s, $&err_s)
+            if rc != 0 { << "" }
+            << trim_picked_folder(&out_s)
+        }
+        << ""
+    }
+
+    if os_id == PLAT_WINDOWS {
+        ps := find_exe_in_path(&"powershell.exe")
+        if ps.len == 0 { << "" }
+        ep := escape_ps_single(prompt)
+        ed := escape_ps_single(&start)
+        cmd := "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '" + ep + "'; $d.SelectedPath = '" + ed + "'; $d.ShowNewFolderButton = $true; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }"
+        argv := ["-NoProfile", "-STA", "-Command", cmd]
+        rc := exec_external_cmd(&ps, &argv, &cwd, $&out_s, $&err_s)
+        if rc != 0 { << "" }
+        << trim_picked_folder(&out_s)
+    }
+
+    << ""
 }

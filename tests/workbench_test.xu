@@ -590,6 +590,180 @@ fn main() {
     ca.panes[0].scroll_y = 0
     s.check(ca.handle_wheel(ppx + 80, ppy + 200, -5) && ca.panes[0].scroll_y == 0, "wheel inside Editor Settings does not scroll editor")
 
+    // Open Workspace modal, sidebar header button, subfolder navigation, MRU config round-trip, tab preservation
+    ca.prefs_open = false
+    ca.sidebar_open = true
+    ca.cfg.show_sidebar = true
+    orig_root := ca.root_dir + ""
+    s.check(ca.handle_key_down(111, fcore.MOD_CMD, &fonts) && ca.ws_modal.open, "Cmd+O opens workspace modal")
+    $h_ws_open := 0
+    ca.render($&rast_w, $&fonts)
+    h_ws_open = rast_w.pixel_sample_hash()
+    s.check(ca.handle_key_down(111, fcore.MOD_CMD, &fonts) && !ca.ws_modal.open, "Cmd+O toggles workspace modal closed")
+    s.check(ca.handle_key_down(111, fcore.MOD_CMD, &fonts) && ca.handle_key_down(27, 0, &fonts) && !ca.ws_modal.open, "Esc closes workspace modal")
+    ws_sb_x := ca.sidebar_origin_x()
+    ws_sb_w := ca.effective_sidebar_w()
+    ws_sb_top := ca.chrome_title_height()
+    _ := ca.handle_pointer_down(ws_sb_x + ws_sb_w - 44, ws_sb_top + 16, 0, $&fonts)
+    s.check(ca.ws_modal.open, "clicking sidebar open-folder icon opens workspace modal")
+    s.check(h_ws_open != h_wrap, "workspace modal changes rendered frame")
+
+    bad_ws := plat.plat_join_path(&tmp_dir, &"__forge_nonexistent_ws__")
+    s.check(!ca.open_workspace(&bad_ws) && ca.ws_modal.err_msg.len > 0 && ca.root_dir == orig_root, "invalid workspace sets err_msg and preserves root_dir")
+
+    ws_root_nm := "forge_ws_test_root"
+    ws_sub_nm := "sub"
+    ws_file_nm := "hello.xu"
+    ws_root := plat.plat_join_path(&tmp_dir, &ws_root_nm)
+    ws_sub := plat.plat_join_path(&ws_root, &ws_sub_nm)
+    ws_file := plat.plat_join_path(&ws_sub, &ws_file_nm)
+    _ := plat.fs_mkdir(&ws_sub)
+    _ := plat.atomic_write_file(ws_file + "", "fn main() {}\n")
+    fapp.ws_modal_navigate_to($&ca, &ws_root)
+    s.check(ca.ws_modal.browse_dir == fcore.normalize_rel_path(&ws_root) && ca.ws_modal.path_buf == ca.ws_modal.browse_dir, "ws_modal_navigate_to updates browse_dir and path_buf")
+    $saw_sub := false
+    for ei in 0:ca.ws_modal.entries.len {
+        if ca.ws_modal.entries[ei] == "sub" { saw_sub = true }
+    }
+    s.check(saw_sub, "ws_modal_navigate_to lists subfolder 'sub'")
+
+    tabs_before := ca.panes.len
+    ca.panes[0].doc.dirty = true
+    s.check(ca.open_workspace(&ws_root) && !ca.ws_modal.open, "open_workspace switches to valid temp dir")
+    s.check(ca.root_dir == fcore.normalize_rel_path(&ws_root) && ca.sidebar_open && ca.workspace_files.len >= 1, "open_workspace refreshes sidebar and workspace_files")
+    s.check(ca.panes.len == tabs_before && ca.panes[0].doc.dirty, "open_workspace preserves existing dirty tabs")
+    s.check(ca.cfg.recent_workspaces.len >= 1 && ca.cfg.recent_workspaces[0] == ca.root_dir, "open_workspace records MRU recent workspace")
+    _ := ca.open_workspace(&ws_root)
+    s.check(ca.cfg.recent_workspaces.len == 1, "recent_workspaces deduplicates repeated opens")
+
+    ser_ws := fcore.serialize_config_xun(&ca.cfg)
+    rt_ws := fcore.parse_config_xun(&ser_ws)
+    s.check(rt_ws.recent_workspaces.len == 1 && rt_ws.recent_workspaces[0] == ca.root_dir, "config.xun round-trip preserves recent_workspaces")
+
+    pal_ws := fapp.filter_palette_actions(&"workspace")
+    $has_ws_act := false
+    $has_ws_nat := false
+    for pi2 in 0:pal_ws.len {
+        if pal_ws[pi2].id == "open_workspace" { has_ws_act = true }
+        if pal_ws[pi2].id == "open_workspace_native" { has_ws_nat = true }
+    }
+    s.check(has_ws_act && has_ws_nat, "command palette lists open_workspace and open_workspace_native")
+
+    // Drag-and-drop file/folder handling & hover overlay
+    d_file1_nm := "drop_one.xu"
+    d_file2_nm := "drop_two.txt"
+    d_file1 := plat.plat_join_path(&ws_root, &d_file1_nm)
+    d_file2 := plat.plat_join_path(&ws_root, &d_file2_nm)
+    _ := plat.atomic_write_file(d_file1 + "", "fn one() {}\n")
+    _ := plat.atomic_write_file(d_file2 + "", "two\n")
+
+    $da := fapp.app_new(1280, 800, fcore.config_default(), ".")
+    da.new_xu_file()
+    s.check(da.panes.len == 1 && da.panes[0].doc.is_untitled && !da.panes[0].doc.dirty, "fresh drag test starts with blank untitled tab")
+    d_single := [d_file1 + ""]
+    s.check(da.handle_dropped_paths(&d_single, &fonts), "dropping single file returns true")
+    s.check(da.panes.len == 1 && fcore.normalize_rel_path(&da.panes[0].doc.path) == fcore.normalize_rel_path(&d_file1), "dropping single file replaces clean blank untitled tab")
+
+    da.panes[0].doc.dirty = true
+    d_multi := [d_file1 + "", d_file2 + ""]
+    s.check(da.handle_dropped_paths(&d_multi, &fonts), "dropping multiple files returns true")
+    s.check(da.panes.len == 2 && da.active_pane == 1 && da.panes[0].doc.dirty, "dropping multiple files preserves dirty tab and activates last file")
+    s.check(fcore.normalize_rel_path(&da.panes[1].doc.path) == fcore.normalize_rel_path(&d_file2), "last dropped file is active")
+
+    d_dir_only := [ws_root + ""]
+    s.check(da.handle_dropped_paths(&d_dir_only, &fonts) && da.root_dir == fcore.normalize_rel_path(&ws_root), "dropping folder switches workspace")
+    s.check(da.panes.len == 2 && da.panes[0].doc.dirty, "dropping folder preserves open dirty tabs")
+
+    da.root_dir = orig_root
+    d_mixed := [ws_root + "", ws_file + ""]
+    s.check(da.handle_dropped_paths(&d_mixed, &fonts), "dropping mixed folder and file returns true")
+    s.check(da.root_dir == fcore.normalize_rel_path(&ws_root) && da.panes.len == 3 && fcore.normalize_rel_path(&da.panes[2].doc.path) == fcore.normalize_rel_path(&ws_file), "mixed drop opens workspace and file")
+
+    d_bad := [plat.plat_join_path(&tmp_dir, &"__forge_missing_drop__.xu")]
+    s.check(!da.handle_dropped_paths(&d_bad, &fonts) && da.panes.len == 3, "dropping nonexistent path returns false without side effects")
+
+    $rast_d := plat.sw_raster_new(1280, 800)
+    da.drop_hovering = false
+    da.render($&rast_d, $&fonts)
+    h_drop_off := rast_d.pixel_sample_hash()
+    da.drop_hovering = true
+    da.render($&rast_d, $&fonts)
+    h_drop_on := rast_d.pixel_sample_hash()
+    s.check(h_drop_off != h_drop_on, "drop_hovering overlay changes rendered frame")
+
+    // Right-click context menus (editor, minimap, tab bar, sidebar)
+    da.drop_hovering = false
+    da.cfg.show_minimap = true
+    da.sidebar_open = true
+    da.cfg.show_sidebar = true
+    da.layout(1280, 800)
+    da.render($&rast_d, $&fonts)
+    h_ctx_base := rast_d.pixel_sample_hash()
+    da_act := da.active_pane
+    vx := da.panes[da_act].viewport.x
+    vy := da.panes[da_act].viewport.y
+    vw := da.panes[da_act].viewport.w
+    s.check(da.handle_right_click(vx + 160, vy + 80, 0, $&fonts) && da.ctx_menu.open, "right-click in editor opens context menu")
+    da.render($&rast_d, $&fonts)
+    h_ctx_on := rast_d.pixel_sample_hash()
+    s.check(h_ctx_base != h_ctx_on, "context menu changes rendered frame")
+    s.check(da.handle_key_down(fcore.KEY_DOWN, 0, &fonts) && da.ctx_menu.hover_idx >= 0, "Down navigates context menu")
+    s.check(da.handle_key_down(27, 0, &fonts) && !da.ctx_menu.open, "Esc closes context menu")
+    s.check(da.handle_right_click(vx + 160, vy + 80, 0, $&fonts) && da.handle_pointer_down(10, 10, 0, $&fonts) && !da.ctx_menu.open, "outside click dismisses context menu")
+    _ := da.handle_right_click(vx + 160, vy + 80, 0, $&fonts)
+    sel_id := "select_all"
+    sel_path := da.panes[da_act].doc.path + ""
+    fapp.execute_context_menu_action($&da, &sel_id, da_act, -1, &sel_path, &fonts)
+    da.close_context_menu()
+    s.check(da.panes[da_act].doc.has_selection(), "editor context menu Select All selects buffer")
+
+    // Minimap right-click -> Hide Minimap
+    s.check(da.handle_right_click(vx + vw - 16, vy + 60, 0, $&fonts) && da.ctx_menu.open, "right-click on minimap opens minimap menu")
+    s.check(da.handle_pointer_down(da.ctx_menu.x + 24, da.ctx_menu.y + 14, 0, $&fonts) && !da.cfg.show_minimap && !da.ctx_menu.open, "clicking Hide Minimap disables minimap")
+    da.cfg.show_minimap = true
+
+    // Tab bar right-click -> Close Others preserves target tab (dirty tab triggers confirm or clean tabs close)
+    da.panes[0].doc.dirty = false
+    da.panes[1].doc.dirty = false
+    da.panes[2].doc.dirty = false
+    tab_ed_x := da.editor_origin_x()
+    s.check(da.handle_right_click(tab_ed_x + 28, fcore.TITLEBAR_H + 16, 0, $&fonts) && da.ctx_menu.open && da.ctx_menu.target_tab == 0, "right-click on tab 0 targets tab 0")
+    co_id := "tab_close_others"
+    co_p := ""
+    fapp.execute_context_menu_action($&da, &co_id, 0, -1, &co_p, &fonts)
+    da.close_context_menu()
+    s.check(da.panes.len == 1, "Close Others closes clean sibling tabs")
+
+    // Sidebar right-click opens sidebar menu
+    sb_cx := da.sidebar_origin_x() + 40
+    sb_cy := da.chrome_title_height() + fapp.SIDEBAR_LIST_Y + 8
+    s.check(da.handle_right_click(sb_cx, sb_cy, 0, $&fonts) && da.ctx_menu.open, "right-click in sidebar opens sidebar menu")
+    da.close_context_menu()
+
+    // Session snapshot & restore (workspace, open tabs, active cursor/line, sidebar, skip untitled & deleted)
+    $sa := fapp.app_new(1280, 800, fcore.config_default(), ws_root + "")
+    sa.sidebar_w = 276
+    sa.open_file(d_file1 + "", 1, 1, &fonts)
+    sa.open_file(d_file2 + "", 2, 1, &fonts)
+    sa.new_xu_file()
+    sa.switch_to_tab(1)
+    $snap := sa.snapshot_session()
+    snap.tabs.push(fcore.SessionTab{path: plat.plat_join_path(&tmp_dir, &"__forge_deleted_sess__.xu"), line: 1, col: 1, scroll_y: 0})
+    s_txt := fcore.serialize_session_xun(&snap)
+    s_rt := fcore.parse_session_xun(&s_txt)
+    s.check(s_rt.tabs.len == 3 && s_rt.workspace == fcore.normalize_rel_path(&ws_root), "session snapshot skips untitled tabs and saves workspace")
+    $ra := fapp.app_new(1280, 800, fcore.config_default(), ".")
+    ra.new_xu_file()
+    rest_cnt := ra.restore_session(&s_rt, true, true, &fonts)
+    s.check(rest_cnt == 2 && ra.root_dir == fcore.normalize_rel_path(&ws_root) && ra.sidebar_w == 276, "restore_session restores workspace, sidebar_w, and existing files")
+    s.check(ra.panes.len == 2 && ra.active_pane == 1 && fcore.normalize_rel_path(&ra.panes[1].doc.path) == fcore.normalize_rel_path(&d_file2), "restore_session restores active tab and skips missing files")
+
+    _ := plat.fs_remove(&d_file1)
+    _ := plat.fs_remove(&d_file2)
+    _ := plat.fs_remove(&ws_file)
+    _ := plat.fs_remove(&ws_sub)
+    _ := plat.fs_remove(&ws_root)
+
     println("[WORKBENCH-TEST] passed=" + str(s.passed) + " failed=" + str(s.failed))
     if s.failed > 0 { <<< 1 }
 }

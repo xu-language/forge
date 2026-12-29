@@ -24,11 +24,20 @@ fn render_sidebar(raster $&plat.SwRaster, fonts $&frend.FontContext, a &ForgeApp
 
     $ws_lbl := resolved_workspace_name(&a.root_dir)
     if ws_lbl.len == 0 { ws_lbl = fi18n.tr(a.locale, "forge.sidebar_title") }
-    hdr_fg := fcore.blend_rgb(th.fg_rgb, th.muted_rgb, 140)
-    _ := fonts.draw_ui_text_cy(raster, side_x + 14, top_y, SIDEBAR_HDR_H, 11.5, hdr_fg, 250, true, &ws_lbl, side_x + 10, top_y, side_x + side_w - 34, top_y + SIDEBAR_HDR_H)
+    ws_hov := fcore.rect_contains(side_x + 6, top_y + 5, side_w - 60, SIDEBAR_HDR_H - 9, a.hover_x, a.hover_y)
+    if ws_hov { raster.fill_rounded_rect(side_x + 6, top_y + 5, side_w - 60, SIDEBAR_HDR_H - 9, 4, th.elevated_bg) }
+    hdr_fg := fcore.sel_i(ws_hov, th.fg_rgb, fcore.blend_rgb(th.fg_rgb, th.muted_rgb, 140))
+    _ := fonts.draw_ui_text_cy(raster, side_x + 14, top_y, SIDEBAR_HDR_H, 11.5, hdr_fg, 250, true, &ws_lbl, side_x + 10, top_y, side_x + side_w - 58, top_y + SIDEBAR_HDR_H)
+
+    ofx := side_x + side_w - 52
+    rfy := top_y + 6
+    of_hov := a.hover_x >= ofx && a.hover_x < ofx + 20 && a.hover_y >= rfy && a.hover_y < rfy + 20
+    if of_hov {
+        raster.fill_rounded_rect(ofx, rfy, 20, 20, 4, th.elevated_bg)
+    }
+    fonts.draw_icon_centered(raster, ofx, rfy, 20, 20, 11.5, fcore.sel_i(of_hov, th.fg_rgb, th.muted_rgb), 235, frend.XI_FOLDER_OPEN, 0)
 
     rfx := side_x + side_w - 28
-    rfy := top_y + 6
     rf_hov := a.hover_x >= rfx && a.hover_x < rfx + 20 && a.hover_y >= rfy && a.hover_y < rfy + 20
     if rf_hov {
         raster.fill_rounded_rect(rfx, rfy, 20, 20, 4, th.elevated_bg)
@@ -38,6 +47,11 @@ fn render_sidebar(raster $&plat.SwRaster, fonts $&frend.FontContext, a &ForgeApp
 
     row_h := SIDEBAR_ROW_H
     list_y0 := top_y + SIDEBAR_LIST_Y
+    if a.sidebar_nodes.len == 0 {
+        emsg := fi18n.tr(a.locale, "forge.ws_empty_tree")
+        _ := fonts.draw_ui_text_cy(raster, side_x + 14, list_y0 + 8, 22, 11.5, th.muted_rgb, 210, false, &emsg, side_x + 10, list_y0, side_x + side_w - 10, list_y0 + 34)
+        draw_tonal_btn(raster, fonts, th, side_x + 14, list_y0 + 36, side_w - 28, 28, row_r, fi18n.tr(a.locale, "forge.ws_open_btn"), true, a.hover_x, a.hover_y)
+    }
     max_vis := fcore.max_i(1, (side_h - (SIDEBAR_LIST_Y + 4)) / row_h)
     $act_norm := ""
     $act_joined := ""
@@ -290,26 +304,39 @@ pub fn (a $&ForgeApp) render(raster $&plat.SwRaster, fonts $&frend.FontContext) 
         render_statusbar(raster, fonts, a)
     }
 
-    if a.cfg.chrome_style != fcore.CHROME_ZEN && a.confirm_mode == 0 && !a.palette_open && !a.quick_open && !a.save_as_open && a.hover_y >= 8 && a.hover_y <= 36 {
-        tips := [
-            fi18n.tr(a.locale, "forge.btn_save") + " (" + plat.platform_shortcut("S") + ")",
-            fi18n.tr(a.locale, "forge.btn_run") + " (" + plat.platform_shortcut("R") + ")",
-            fi18n.tr(a.locale, "forge.btn_find") + " (" + plat.platform_shortcut("F") + ")",
-            fi18n.tr(a.locale, "forge.btn_split") + " (" + plat.platform_shortcut("\\") + ")",
-            fi18n.tr(a.locale, "forge.btn_sidebar") + " (" + plat.platform_shortcut("B") + ")",
-            fi18n.tr(a.locale, "forge.btn_palette") + " (" + plat.platform_shortcut("K") + ")",
-            fi18n.tr(a.locale, "forge.btn_prefs") + " (" + plat.platform_shortcut(",") + ")"
-        ]
-        for bi in 0:TOOLBAR_BTN_COUNT {
-            bx := toolbar_btn_x(a.width, bi)
-            if a.hover_x >= bx && a.hover_x < bx + 30 {
-                draw_tooltip(raster, fonts, &th_snap, bx + 15, 48, tips[bi], a.width)
+    if a.cfg.chrome_style != fcore.CHROME_ZEN && a.confirm_mode == 0 && !a.ctx_menu.open && !a.palette_open && !a.quick_open && !a.save_as_open && !a.ws_modal.open {
+        if a.hover_y >= 8 && a.hover_y <= 36 {
+            tips := [
+                fi18n.tr(a.locale, "forge.btn_save") + " (" + plat.platform_shortcut("S") + ")",
+                fi18n.tr(a.locale, "forge.btn_run") + " (" + plat.platform_shortcut("R") + ")",
+                fi18n.tr(a.locale, "forge.btn_find") + " (" + plat.platform_shortcut("F") + ")",
+                fi18n.tr(a.locale, "forge.btn_split") + " (" + plat.platform_shortcut("\\") + ")",
+                fi18n.tr(a.locale, "forge.btn_sidebar") + " (" + plat.platform_shortcut("B") + ")",
+                fi18n.tr(a.locale, "forge.btn_palette") + " (" + plat.platform_shortcut("K") + ")",
+                fi18n.tr(a.locale, "forge.btn_prefs") + " (" + plat.platform_shortcut(",") + ")"
+            ]
+            for bi in 0:TOOLBAR_BTN_COUNT {
+                bx := toolbar_btn_x(a.width, bi)
+                if a.hover_x >= bx && a.hover_x < bx + 30 {
+                    draw_tooltip(raster, fonts, &th_snap, bx + 15, 48, tips[bi], a.width)
+                }
+            }
+        }
+        if sb_w > 0 && a.hover_y >= sb_top && a.hover_y <= sb_top + SIDEBAR_HDR_H {
+            if a.hover_x >= sb_x + sb_w - 54 && a.hover_x < sb_x + sb_w - 30 {
+                tip_ws := fi18n.tr(a.locale, "forge.ws_tip") + " (" + plat.platform_shortcut("O") + ")"
+                draw_tooltip(raster, fonts, &th_snap, sb_x + sb_w - 42, sb_top + SIDEBAR_HDR_H + 6, tip_ws, a.width)
+            } else if a.hover_x >= sb_x + sb_w - 30 && a.hover_x < sb_x + sb_w {
+                draw_tooltip(raster, fonts, &th_snap, sb_x + sb_w - 18, sb_top + SIDEBAR_HDR_H + 6, fi18n.tr(a.locale, "forge.refresh_tip"), a.width)
             }
         }
     }
     if a.quick_open { render_quick_open(raster, fonts, a) }
     if a.palette_open { render_command_palette(raster, fonts, a) }
+    if a.ws_modal.open { render_workspace_modal(raster, fonts, a) }
     if a.save_as_open { render_save_as_modal(raster, fonts, a) }
     if a.confirm_mode != 0 { render_confirm_close_modal(raster, fonts, a) }
+    if a.ctx_menu.open { render_context_menu(raster, fonts, a) }
+    if a.drop_hovering { render_drop_overlay(raster, fonts, a) }
     a.needs_full_redraw = false
 }

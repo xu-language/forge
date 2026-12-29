@@ -74,6 +74,54 @@ pub fn tr(loc int, key string) string {
     if key == "forge.status_fmt" { << tr3(loc, "Formatted buffer", "已格式化代码缩进", "コードを整形しました") }
     if key == "forge.status_ro" { << tr3(loc, "Read-only file", "只读文件（无法覆盖保存）", "読み取り専用ファイル") }
     if key == "forge.sidebar_title" { << tr3(loc, "EXPLORER", "资源管理器", "エクスプローラ") }
+    if key == "forge.ws_title" { << tr3(loc, "Open Workspace", "打开工作区", "ワークスペースを開く") }
+    if key == "forge.ws_open_btn" { << tr3(loc, "Open Folder", "打开此目录", "フォルダを開く") }
+    if key == "forge.ws_browse_btn" { << tr3(loc, "Browse...", "系统选择...", "参照...") }
+    if key == "forge.ws_home" { << tr3(loc, "Home", "主目录", "ホーム") }
+    if key == "forge.ws_up" { << tr3(loc, "Up", "上级", "上へ") }
+    if key == "forge.ws_recent" { << tr3(loc, "Recent", "最近", "最近") }
+    if key == "forge.ws_ph" { << tr3(loc, "Enter folder path (supports ~)", "输入文件夹路径（支持 ~）...", "フォルダパスを入力（~ 対応）...") }
+    if key == "forge.ws_opened" { << tr3(loc, "Workspace Opened", "已打开工作区", "ワークスペースを開きました") }
+    if key == "forge.ws_not_dir" { << tr3(loc, "Path is not a valid directory", "路径不存在或不是文件夹", "有効なフォルダではありません") }
+    if key == "forge.ws_empty_dir" { << tr3(loc, "No subfolders here", "当前目录无子文件夹", "サブフォルダなし") }
+    if key == "forge.ws_empty_tree" { << tr3(loc, "Empty folder", "空目录", "空のフォルダ") }
+    if key == "forge.ws_tip" { << tr3(loc, "Open Workspace", "打开工作区", "ワークスペースを開く") }
+    if key == "forge.refresh_tip" { << tr3(loc, "Refresh Explorer", "刷新文件栏", "エクスプローラを更新") }
+    if key == "forge.ws_keys" { << tr3(loc, "Enter Open · ↑↓ Select · Tab Enter Dir · Esc Cancel", "Enter 打开 · ↑↓ 选择 · Tab 进入子目录 · Esc 取消", "Enter 開く · ↑↓ 選択 · Tab 移動 · Esc 閉じる") }
+    if key == "forge.drop_title" { << tr3(loc, "Drop to Open", "松开以打开", "ドロップして開く") }
+    if key == "forge.drop_sub" { << tr3(loc, "Files open in tabs · Folders open as workspace", "文件将在标签页打开 · 文件夹将作为工作区打开", "ファイルはタブで、フォルダはワークスペースで開きます") }
+    if key == "forge.drop_opened" { << tr3(loc, "Opened", "已打开", "開きました") }
+    if key == "forge.drop_files_unit" { << tr3(loc, "files", "个文件", "件のファイル") }
+    if key == "forge.ctx_cut" { << tr3(loc, "Cut", "剪切", "切り取り") }
+    if key == "forge.ctx_copy" { << tr3(loc, "Copy", "复制", "コピー") }
+    if key == "forge.ctx_paste" { << tr3(loc, "Paste", "粘贴", "貼り付け") }
+    if key == "forge.ctx_select_all" { << tr3(loc, "Select All", "全选", "すべて選択") }
+    if key == "forge.ctx_find" { << tr3(loc, "Find...", "查找...", "検索...") }
+    if key == "forge.ctx_replace" { << tr3(loc, "Replace...", "替换...", "置換...") }
+    if key == "forge.ctx_goto" { << tr3(loc, "Go to Line...", "跳转到行...", "行へ移動...") }
+    if key == "forge.ctx_comment" { << tr3(loc, "Toggle Comment", "切换注释", "コメント切替") }
+    if key == "forge.ctx_dup_line" { << tr3(loc, "Duplicate Line", "复制当前行", "行を複製") }
+    if key == "forge.ctx_format" { << tr3(loc, "Format Document", "格式化文档", "ドキュメントを整形") }
+    if key == "forge.ctx_save_as" { << tr3(loc, "Save As...", "另存为...", "名前を付けて保存...") }
+    if key == "forge.ctx_close_tab" { << tr3(loc, "Close", "关闭", "閉じる") }
+    if key == "forge.ctx_close_others" { << tr3(loc, "Close Others", "关闭其他标签", "他を閉じる") }
+    if key == "forge.ctx_close_saved" { << tr3(loc, "Close Saved", "关闭已保存标签", "保存済みを閉じる") }
+    if key == "forge.ctx_copy_path" { << tr3(loc, "Copy Path", "复制路径", "パスをコピー") }
+    if key == "forge.ctx_copy_name" { << tr3(loc, "Copy File Name", "复制文件名", "ファイル名をコピー") }
+    if key == "forge.ctx_copied" { << tr3(loc, "Copied", "已复制", "コピーしました") }
+    if key == "forge.ctx_open" { << tr3(loc, "Open", "打开", "開く") }
+    if key == "forge.ctx_open_split" { << tr3(loc, "Open in Split", "在分屏中打开", "分割で開く") }
+    if key == "forge.ctx_open_as_ws" { << tr3(loc, "Open as Workspace", "作为工作区打开", "ワークスペースとして開く") }
+    if key == "forge.ctx_expand" { << tr3(loc, "Expand", "展开", "展開") }
+    if key == "forge.ctx_collapse" { << tr3(loc, "Collapse", "折叠", "折りたたむ") }
+    if key == "forge.ctx_hide_minimap" { << tr3(loc, "Hide Minimap", "隐藏缩略图", "ミニマップを隠す") }
+    if key == "forge.ctx_show_minimap" { << tr3(loc, "Show Minimap", "显示缩略图", "ミニマップを表示") }
+    if key == "forge.ctx_toggle_wrap" { << tr3(loc, "Toggle Word Wrap", "切换自动换行", "折り返し切替") }
+    if key == "forge.ctx_toggle_linenum" { << tr3(loc, "Toggle Line Numbers", "切换行号", "行番号切替") }
+    if key == "forge.ctx_move_sidebar" { << tr3(loc, "Move Sidebar Left/Right", "切换侧边栏左右", "サイドバー左右切替") }
+    if key == "forge.ctx_copy_output" { << tr3(loc, "Copy Output", "复制输出", "出力をコピー") }
+    if key == "forge.ctx_clear_output" { << tr3(loc, "Clear Output", "清空输出", "出力を消去") }
+    if key == "forge.ctx_close_panel" { << tr3(loc, "Close Panel", "关闭面板", "パネルを閉じる") }
     if key == "forge.out_tab_output" { << tr3(loc, "Output", "输出", "出力") }
     if key == "forge.out_tab_problems" { << tr3(loc, "Problems", "问题", "問題") }
     if key == "forge.no_problems" { << tr3(loc, "No problems", "无问题", "問題なし") }
