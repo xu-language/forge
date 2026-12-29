@@ -1,8 +1,13 @@
 # Forge (天工)
 
-[English](README.md) | 简体中文
+[![CI](https://github.com/xulang-org/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/xulang-org/forge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/xulang-org/forge)](https://github.com/xulang-org/forge/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-forge.xulang.org-FB923C)](https://forge.xulang.org/zh/)
 
-**Forge**（`org.xulang.forge`，中文名 **天工**）是从 XUOS 独立出来的纯 Xu 跨平台代码与文本编辑器，具备零外部仓库耦合、Piece Table 编辑引擎、多语言语法高亮和原生 GPU/帧缓冲工作台。
+[English](README.md) | 简体中文 | [官方网站](https://forge.xulang.org/zh/) | [下载发行版](https://github.com/xulang-org/forge/releases/latest)
+
+**Forge**（`org.xulang.forge`，中文名 **天工**）是从 XUOS 独立出来的纯 Xu 跨平台代码与文本编辑器，具备零外部仓库耦合、Piece Table 编辑引擎、多语言语法高亮和原生 GPU/帧缓冲工作台，隶属 [Xu 生态系统](https://xulang.org/zh/ecosystem/)。
 
 > 学术论文、协议与技术标准致谢：见 [REFERENCES.md](REFERENCES.md)。
 
@@ -39,6 +44,10 @@ Forge 内置 10 套主题皮肤，并在 [`skins/`](skins/) 目录附带 3 套�
 ./build/forge --skin tokyo-night --export-skin my-skin.skin.xun
 ```
 
+## 预编译下载
+
+前往 [GitHub Releases](https://github.com/xulang-org/forge/releases/latest) 下载全部 10 个目标平台的 SHA-256 校验发行包（含 macOS Apple Silicon / Intel 的 `Forge.app` 应用包、Linux x64/ARM64/RISC-V64/LoongArch64、Windows x64/ARM64 及 XUOS x64/ARM64 `.xex`），或访问 [forge.xulang.org/zh/install/](https://forge.xulang.org/zh/install/)。
+
 ## 构建与验证
 
 ```bash
@@ -54,6 +63,8 @@ python3 scripts/check_layering.py
 python3 scripts/check_version.py
 ```
 
-## 开源许可
+## 参与贡献与开源许可
+
+欢迎提交 Issue 与 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 代码采用 MIT 许可证发布（见 [LICENSE](LICENSE)）。`assets/` 内置字体遵循 SIL OFL 1.1 / Apache 2.0 协议（详见 [assets/FONT_LICENSE.txt](assets/FONT_LICENSE.txt)）。

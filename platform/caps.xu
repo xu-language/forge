@@ -108,16 +108,24 @@ pub fn platform_find_asset(name string) string {
         ce := plat_join_path(&env_dir, &name)
         if try_read(ce + "", "").len > 500 { << ce }
     }
+    assets_sub := "assets"
+    res_sub := "Resources"
     args := os.args()
     if args.len > 0 && args[0].len > 0 {
         exe_dir := plat_path_parent(&args[0])
         if exe_dir.len > 0 {
-            c1 := plat_join_path(&exe_dir, &("assets/" + name))
+            a1 := plat_join_path(&exe_dir, &assets_sub)
+            c1 := plat_join_path(&a1, &name)
             if try_read(c1 + "", "").len > 500 { << c1 }
             up_dir := plat_path_parent(&exe_dir)
             if up_dir.len > 0 {
-                c2 := plat_join_path(&up_dir, &("assets/" + name))
+                a2 := plat_join_path(&up_dir, &assets_sub)
+                c2 := plat_join_path(&a2, &name)
                 if try_read(c2 + "", "").len > 500 { << c2 }
+                r_dir := plat_join_path(&up_dir, &res_sub)
+                a3 := plat_join_path(&r_dir, &assets_sub)
+                c3 := plat_join_path(&a3, &name)
+                if try_read(c3 + "", "").len > 500 { << c3 }
             }
         }
     }

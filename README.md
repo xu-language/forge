@@ -1,8 +1,13 @@
 # Forge (天工)
 
-English | [简体中文](README.zh-CN.md)
+[![CI](https://github.com/xulang-org/forge/actions/workflows/ci.yml/badge.svg)](https://github.com/xulang-org/forge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/xulang-org/forge)](https://github.com/xulang-org/forge/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-forge.xulang.org-FB923C)](https://forge.xulang.org)
 
-**Forge** (`org.xulang.forge`, Chinese brand **天工**) is a standalone, pure-Xu cross-platform GPU/framebuffer code and text editor extracted from XUOS with zero external repository coupling.
+English | [简体中文](README.zh-CN.md) | [Website](https://forge.xulang.org) | [Releases](https://github.com/xulang-org/forge/releases/latest)
+
+**Forge** (`org.xulang.forge`, Chinese brand **天工**) is a standalone, pure-Xu cross-platform GPU/framebuffer code and text editor extracted from XUOS with zero external repository coupling, part of the [Xu Ecosystem](https://xulang.org/ecosystem/).
 
 > Academic papers, protocols, and standards acknowledgments: see [REFERENCES.md](REFERENCES.md).
 
@@ -39,6 +44,10 @@ CLI helpers:
 ./build/forge --skin tokyo-night --export-skin my-skin.skin.xun
 ```
 
+## Prebuilt Downloads
+
+Download verified binaries for all 10 targets (including macOS `Forge.app` bundles for Apple Silicon and Intel, Linux x64/ARM64/RISC-V64/LoongArch64, Windows x64/ARM64, and XUOS x64/ARM64 `.xex` images) from [GitHub Releases](https://github.com/xulang-org/forge/releases/latest), or visit [forge.xulang.org/install/](https://forge.xulang.org/install/).
+
 ## Build & Verification
 
 ```bash
@@ -54,6 +63,8 @@ python3 scripts/check_layering.py
 python3 scripts/check_version.py
 ```
 
-## License
+## Contributing & License
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 MIT License — see [LICENSE](LICENSE). Bundled fonts in `assets/` are licensed under SIL OFL 1.1 / Apache 2.0 (see [assets/FONT_LICENSE.txt](assets/FONT_LICENSE.txt)).

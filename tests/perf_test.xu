@@ -74,8 +74,11 @@ fn build_log_100k() string {
 }
 
 fn bench_large_disk_open(s $&PerfSuite, xu_src &string, log_src &string) {
-    xu_path := "/tmp/forge_perf_50k.xu"
-    log_path := "/tmp/forge_perf_100k.log"
+    tmp_dir := plat.platform_temp_dir()
+    xu_name := "forge_perf_50k.xu"
+    log_name := "forge_perf_100k.log"
+    xu_path := plat.plat_join_path(&tmp_dir, &xu_name)
+    log_path := plat.plat_join_path(&tmp_dir, &log_name)
     w_ok1 := plat.atomic_write_file(xu_path + "", *xu_src + "")
     w_ok2 := plat.atomic_write_file(log_path + "", *log_src + "")
     s.check(w_ok1 && w_ok2, "write temp large benchmark files")

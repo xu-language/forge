@@ -85,7 +85,9 @@ pub fn run_xu_tool(
         argv.push("build")
         argv.push(*file_path + "")
         argv.push("-o")
-        argv.push("/tmp/forge_build.out")
+        tmp_dir := plat.platform_temp_dir()
+        out_name := "forge_build.out"
+        argv.push(plat.plat_join_path(&tmp_dir, &out_name))
     } else if mode == "run" {
         argv.push("run")
         argv.push(*file_path + "")

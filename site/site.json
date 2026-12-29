@@ -1,0 +1,165 @@
+{
+  "id": "forge",
+  "name": "Forge",
+  "domain": "https://forge.xulang.org",
+  "repo": "https://github.com/xulang-org/forge",
+  "category": "app",
+  "status": "active",
+  "accent_dark": "#FB923C",
+  "short_title": {
+    "en": "Pure-Xu Cross-Platform Code & Text Editor",
+    "zh": "纯 Xu 跨平台代码与文本编辑器"
+  },
+  "eyebrow": {
+    "en": "v{{version}} · Xu SDK v{{xu_sdk}} · 10 Acyclic Packages · MIT",
+    "zh": "v{{version}} · Xu SDK v{{xu_sdk}} · 10 个无环分层模块 · MIT 协议"
+  },
+  "headline_html": {
+    "en": "For<span class=\"accent\">ge</span>",
+    "zh": "Forge <span class=\"accent\">天工</span>"
+  },
+  "tagline": {
+    "en": "Zero-coupling pure-Xu code & text editor with Piece Table, 30-language syntax highlighting, Skin Studio, and native GPU / XUOS Ring-3 rendering.",
+    "zh": "零外部耦合的纯 Xu 代码与文本编辑器，内置 Piece Table、30 语言语法高亮、可视化皮肤工坊与原生 GPU / XUOS Ring-3 渲染。"
+  },
+  "og_badges": ["10 Packages", "30 Languages", "Piece Table", "MIT License"],
+  "mark_path": "/assets/forge_mark.svg",
+  "favicon_path": "/assets/forge_mark.svg",
+  "nav": [
+    { "href": "/", "label": { "en": "Overview", "zh": "概览" } },
+    { "href": "/docs/", "label": { "en": "Docs", "zh": "文档" } },
+    { "href": "/skins/", "label": { "en": "Skin Studio", "zh": "皮肤工坊" } },
+    { "href": "/install/", "label": { "en": "Install", "zh": "下载安装" } }
+  ],
+  "ctas": [
+    { "href": "/install/", "label": { "en": "Download & Install", "zh": "下载与安装" } },
+    { "href": "/skins/", "label": { "en": "Skin Studio", "zh": "皮肤工坊" } },
+    { "href": "/docs/overview/", "label": { "en": "Documentation", "zh": "阅读文档" } }
+  ],
+  "showcase": {
+    "type": "gallery",
+    "title": { "en": "Live Editor Captures · Built from Pure Xu", "zh": "Forge 天工实机截图 · Pure Xu" },
+    "items": [
+      {
+        "label": { "en": "Obsidian Dark", "zh": "曜石暗夜" },
+        "image": "/assets/showcase-dark.webp",
+        "caption": {
+          "en": "Multi-tab workbench with lifted anti-aliased tabs, 30-language syntax highlighting, minimap, and docked Output/Problems panel.",
+          "zh": "抗锯齿圆角多标签工作台、30 种语言语法高亮、代码缩略图与可折叠输出/问题面板。"
+        },
+        "tags": ["1280×800", "Piece Table", "30 Languages"]
+      },
+      {
+        "label": { "en": "Skin Studio", "zh": "皮肤工坊" },
+        "image": "/assets/showcase-studio.webp",
+        "caption": {
+          "en": "Live-edit 24 semantic color tokens in HSL/RGB with 360° rainbow hue bar, 32-step Undo/Redo, Harmonize, and .skin.xun hot-reload.",
+          "zh": "实时编辑 24 个语义色槽（HSL/RGB 双模式、360° 彩虹色相条、32 步撤销/重做、一键配色）并支持 .skin.xun 热重载。"
+        },
+        "tags": ["24 Tokens", "HSL / RGB", ".skin.xun"]
+      },
+      {
+        "label": { "en": "Paper Light", "zh": "宣纸浅色" },
+        "image": "/assets/showcase-light.webp",
+        "caption": {
+          "en": "High-contrast daylight workspace synced cleanly with CJK font fallback, UTF-8 / GBK encoding switcher, and soft word wrap.",
+          "zh": "高对比宣纸浅色主题，原生支持 CJK 字体回退、UTF-8 / GBK 编码切换、另存为与软换行。"
+        },
+        "tags": ["Paper Light", "UTF-8 / GBK", "Soft Wrap"]
+      }
+    ]
+  },
+  "metrics": [
+    { "value": "10", "label": { "en": "Acyclic Packages", "zh": "无环模块" } },
+    { "value": "30", "label": { "en": "Highlighted Languages", "zh": "语法高亮语言" } },
+    { "value": "10+3", "label": { "en": "Built-in & Custom Skins", "zh": "内置与自定义皮肤" } },
+    { "value": "10 Targets", "label": { "en": "macOS · Linux · Win · XUOS", "zh": "全端目标" } }
+  ],
+  "cards": [
+    {
+      "kicker": { "en": "Core Engine", "zh": "编辑内核" },
+      "title": { "en": "Piece Table & Multi-Cursor", "zh": "Piece Table 与多光标" },
+      "body_html": {
+        "en": "Line-indexed piece table with <code>u8x16</code> SIMD scanning, checkpoint lookup, coalescing Undo/Redo, and 100k-line cold open in milliseconds.",
+        "zh": "按行索引的 Piece Table，配合 <code>u8x16</code> SIMD 扫描、检查点定位与合并撤销，10 万行日志毫秒级冷启动。"
+      },
+      "tags": ["Piece Table", "SIMD u8x16", "Multi-Cursor"],
+      "href": "/docs/overview/"
+    },
+    {
+      "kicker": { "en": "Languages & Encoding", "zh": "语言与编码" },
+      "title": { "en": "30 Languages & UTF-8 / GBK", "zh": "30 种语言与编码支持" },
+      "body_html": {
+        "en": "Multi-line lexer with Markdown fenced code-block nesting, cross-line bracket matching, UAX #11/#29 columns, CRLF/LF, and GBK round-trips.",
+        "zh": "支持跨行块注释与 Markdown 围栏内嵌高亮、括号匹配、UAX #11/#29 视觉列、CRLF/LF 与 GBK 无损往返。"
+      },
+      "tags": ["30 Languages", "UTF-8 / GBK", "UAX #11/#29"],
+      "href": "/docs/overview/"
+    },
+    {
+      "kicker": { "en": "Customization", "zh": "视觉定制" },
+      "title": { "en": "Skin Studio & .skin.xun", "zh": "皮肤工坊与热重载" },
+      "body_html": {
+        "en": "Edit 24 semantic tokens, continuous corner radius, backdrop textures or PNG wallpapers, gutter & tab styles, and live-reload <code>.skin.xun</code>.",
+        "zh": "可视化精调 24 个语义色槽、连续圆角、材质纹理或 PNG 壁纸、行号与标签栏形态，支持 <code>Cmd+S</code> 实时热重载。"
+      },
+      "tags": ["10+3 Skins", "HSL / RGB", "PNG Wallpaper"],
+      "href": "/skins/"
+    },
+    {
+      "kicker": { "en": "Cross-Platform", "zh": "全端原生" },
+      "title": { "en": "Metal GPU, Headless & XUOS", "zh": "原生 GPU 与 XUOS 后端" },
+      "body_html": {
+        "en": "Native desktop windows with Metal GPU swapchain, dirty-row software fallback, PNG headless export, and self-contained XUOS Ring-3 backend.",
+        "zh": "支持宿主原生窗口与 Metal GPU 呈现、软件脏行回退、无头 PNG 导出，以及零耦合 XUOS Ring-3 帧缓冲后端。"
+      },
+      "tags": ["Metal GPU", "Headless CLI", "XUOS Ring-3"],
+      "href": "/install/"
+    }
+  ],
+  "quickstart": {
+    "title": { "en": "Build, Smoke Check & Launch with Custom Skin", "zh": "编译、自检与自定义皮肤启动" },
+    "link": "/install/",
+    "link_label": { "en": "Install Guide", "zh": "安装指南" },
+    "lang": "sh",
+    "lines": [
+      "make build && ./build/forge --version && ./build/forge --smoke",
+      "./build/forge --headless --screenshot shot.png main.xu",
+      "./build/forge --skin skins/aurora-grid.skin.xun --sidebar-side right main.xu"
+    ]
+  },
+  "bridge": {
+    "title": { "en": "Building desktop apps or editors with pure Xu?", "zh": "想使用纯 Xu 构建自己的桌面应用或图形界面？" },
+    "body": {
+      "en": "Explore the Xu UI & windowing guide and ecosystem standards on xulang.org.",
+      "zh": "前往 xulang.org 查阅 Xu 原生 UI / 窗口开发指南与完整生态规范。"
+    },
+    "href": { "en": "https://xulang.org/docs/ui/", "zh": "https://xulang.org/zh/docs/ui/" },
+    "cta": { "en": "Open Xu UI Guide", "zh": "打开 Xu UI 开发指南" }
+  },
+  "docs": [
+    { "slug": "overview", "source": "README.md", "source_zh": "README.zh-CN.md", "group": { "en": "Guide", "zh": "指南" }, "title": { "en": "Overview & Architecture", "zh": "项目概览与架构" }, "summary": { "en": "10-package DAG, editing engine, syntax highlighting, skins, and CLI options.", "zh": "10 包无环架构、编辑引擎、30 语言高亮、皮肤工坊与命令行选项。" } },
+    { "slug": "references", "source": "REFERENCES.md", "group": { "en": "Standards", "zh": "标准" }, "title": { "en": "References & Standards", "zh": "论文与技术标准致谢" }, "summary": { "en": "Piece Table, Unicode UAX #11/#14/#29, UTF-8/GBK, SIMD, and AEAD citations.", "zh": "Piece Table、Unicode UAX #11/#14/#29、UTF-8/GBK、SIMD 与 AEAD 引用映射。" } },
+    { "slug": "contributing", "source": "CONTRIBUTING.md", "group": { "en": "Community", "zh": "贡献" }, "title": { "en": "Contributing (MIT)", "zh": "参与贡献（MIT）" }, "summary": { "en": "PR workflow, layering/standalone checks, and modular limits.", "zh": "PR 流程、分层与独立性检查以及模块化约束。" } }
+  ],
+  "pages": [
+    {
+      "slug": "skins",
+      "title": { "en": "Skin Studio & .skin.xun", "zh": "皮肤工坊与 .skin.xun" },
+      "summary": { "en": "Declarative .skin.xun theme schema, 24 semantic tokens, and CLI helpers.", "zh": "声明式 .skin.xun 主题规范、24 个语义色槽与命令行辅助工具。" },
+      "html": {
+        "en": "<h1>Skin Studio &amp; Declarative <code>.skin.xun</code></h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">Forge ships with 10 built-in themes and 3 custom skins in <code>skins/</code>. Every surface, tab style, corner radius, backdrop texture, font path, and semantic color token can be customized visually or in plain XUN files with live <code>Cmd+S</code> hot-reload.</p><section class=\"xu-panel\"><div class=\"xu-panel-head\"><span>aurora-grid.skin.xun</span><a href=\"https://github.com/xulang-org/forge/tree/main/skins\" target=\"_blank\" rel=\"noopener noreferrer\">Browse skins/ →</a></div><pre><code>id = \"aurora-grid\"\nname = \"Aurora Grid\"\nmode = \"dark\"\n\n[surface]\ncorner_radius = 10\ntab_style = \"pill\"\ngutter_style = \"accent\"\nscrollbar_style = \"pill\"\nbg_style = \"grid\"\nbg_strength = 42\n\n[colors]\naccent = \"#38BDF8\"\neditor_bg = \"#0B1120\"\nchrome_bg = \"#0F172A\"\nkeyword = \"#C084FC\"\nstring = \"#34D399\"</code></pre></section><section class=\"xu-panel\" style=\"margin-top:20px;\"><div class=\"xu-panel-head\"><span>CLI Skin Helpers</span><span>10 Built-in + User Skins</span></div><pre><code>./forge --list-skins\n./forge --skin skins/aurora-grid.skin.xun --sidebar-side right --chrome compact main.xu\n./forge --generate-skin \"#8B5CF6\" --bg-style dots --bg-strength 55 main.xu\n./forge --skin-studio --skin-tab palette main.xu\n./forge --skin tokyo-night --export-skin my-skin.skin.xun</code></pre></section>",
+        "zh": "<h1>皮肤工坊与声明式 <code>.skin.xun</code></h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">Forge 内置 10 套主题并在 <code>skins/</code> 目录提供 3 套示例皮肤。所有圆角、标签栏形态、背景质感、自定义字体与 24 个语义色槽均可可视化精调，或在文本中编辑后通过 <code>Cmd+S</code> 实时热重载。</p><section class=\"xu-panel\"><div class=\"xu-panel-head\"><span>aurora-grid.skin.xun</span><a href=\"https://github.com/xulang-org/forge/tree/main/skins\" target=\"_blank\" rel=\"noopener noreferrer\">查看 skins/ →</a></div><pre><code>id = \"aurora-grid\"\nname = \"Aurora Grid\"\nmode = \"dark\"\n\n[surface]\ncorner_radius = 10\ntab_style = \"pill\"\ngutter_style = \"accent\"\nscrollbar_style = \"pill\"\nbg_style = \"grid\"\nbg_strength = 42\n\n[colors]\naccent = \"#38BDF8\"\neditor_bg = \"#0B1120\"\nchrome_bg = \"#0F172A\"\nkeyword = \"#C084FC\"\nstring = \"#34D399\"</code></pre></section><section class=\"xu-panel\" style=\"margin-top:20px;\"><div class=\"xu-panel-head\"><span>命令行皮肤辅助工具</span><span>内置 + 自定义实时发现</span></div><pre><code>./forge --list-skins\n./forge --skin skins/aurora-grid.skin.xun --sidebar-side right --chrome compact main.xu\n./forge --generate-skin \"#8B5CF6\" --bg-style dots --bg-strength 55 main.xu\n./forge --skin-studio --skin-tab palette main.xu\n./forge --skin tokyo-night --export-skin my-skin.skin.xun</code></pre></section>"
+      }
+    },
+    {
+      "slug": "install",
+      "title": { "en": "Download & Install", "zh": "下载与安装" },
+      "summary": { "en": "SHA-256 verified prebuilt binaries for all 10 targets plus build-from-source.", "zh": "覆盖全部 10 个目标平台的 SHA-256 校验发行包与源码编译指南。" },
+      "html": {
+        "en": "<h1>Download &amp; Install Forge</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">Grab SHA-256 verified MIT-licensed release archives from <a href=\"https://github.com/xulang-org/forge/releases/latest\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases</a> — every archive bundles fonts, GBK tables, and starter skins.</p><div class=\"table-scroll\"><table><thead><tr><th>Platform / Target</th><th>Artifact</th><th>Notes</th></tr></thead><tbody><tr><td>macOS Apple Silicon (<code>macos-arm64</code>)</td><td><code>forge-0.1.0-macos-arm64-app.tar.gz</code> / <code>.tar.gz</code></td><td>Ad-hoc signed <code>Forge.app</code> + portable CLI</td></tr><tr><td>macOS Intel (<code>macos-x64</code>)</td><td><code>forge-0.1.0-macos-x64-app.tar.gz</code> / <code>.tar.gz</code></td><td>Ad-hoc signed <code>Forge.app</code> + portable CLI</td></tr><tr><td>Linux (<code>x64</code> / <code>arm64</code> / <code>riscv64</code> / <code>loongarch64</code>)</td><td><code>forge-0.1.0-linux-*.tar.gz</code></td><td>Includes <code>forge.desktop</code>, assets, and skins</td></tr><tr><td>Windows (<code>windows-x64</code> / <code>windows-arm64</code>)</td><td><code>forge-0.1.0-windows-*.zip</code></td><td>Portable <code>forge.exe</code> bundle</td></tr><tr><td>XUOS (<code>xuos-x64</code> / <code>xuos-arm64</code>)</td><td><code>forge-0.1.0-xuos-*.tar.gz</code></td><td>Freestanding Ring-3 <code>.xex</code> + <code>manifest.xun</code></td></tr></tbody></table></div><section class=\"xu-panel\" style=\"margin-top:20px;\"><div class=\"xu-panel-head\"><span>Verify Checksums &amp; Build from Source</span><span>Xu SDK v0.21.3</span></div><pre><code>shasum -a 256 -c SHA256SUMS.txt   # macOS\nsha256sum -c SHA256SUMS.txt       # Linux\n\ngit clone https://github.com/xulang-org/forge.git &amp;&amp; cd forge\nmake build &amp;&amp; make test &amp;&amp; make smoke</code></pre></section>",
+        "zh": "<h1>下载与安装 Forge（天工）</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">前往 <a href=\"https://github.com/xulang-org/forge/releases/latest\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases</a> 下载经过 SHA-256 校验的 MIT 协议发行包；每个发行包均内置字体、GBK 码表与示例皮肤。</p><div class=\"table-scroll\"><table><thead><tr><th>平台 / 目标架构</th><th>发行包</th><th>说明</th></tr></thead><tbody><tr><td>macOS Apple Silicon (<code>macos-arm64</code>)</td><td><code>forge-0.1.0-macos-arm64-app.tar.gz</code> / <code>.tar.gz</code></td><td>内置自签名 <code>Forge.app</code> 与便携 CLI</td></tr><tr><td>macOS Intel (<code>macos-x64</code>)</td><td><code>forge-0.1.0-macos-x64-app.tar.gz</code> / <code>.tar.gz</code></td><td>内置自签名 <code>Forge.app</code> 与便携 CLI</td></tr><tr><td>Linux (<code>x64</code> / <code>arm64</code> / <code>riscv64</code> / <code>loongarch64</code>)</td><td><code>forge-0.1.0-linux-*.tar.gz</code></td><td>含 <code>forge.desktop</code>、字体资源与皮肤</td></tr><tr><td>Windows (<code>windows-x64</code> / <code>windows-arm64</code>)</td><td><code>forge-0.1.0-windows-*.zip</code></td><td>便携 <code>forge.exe</code> 运行包</td></tr><tr><td>XUOS (<code>xuos-x64</code> / <code>xuos-arm64</code>)</td><td><code>forge-0.1.0-xuos-*.tar.gz</code></td><td>独立 Ring-3 <code>.xex</code> 与 <code>manifest.xun</code></td></tr></tbody></table></div><section class=\"xu-panel\" style=\"margin-top:20px;\"><div class=\"xu-panel-head\"><span>校验 SHA-256 与源码编译</span><span>Xu SDK v0.21.3</span></div><pre><code>shasum -a 256 -c SHA256SUMS.txt   # macOS\nsha256sum -c SHA256SUMS.txt       # Linux\n\ngit clone https://github.com/xulang-org/forge.git &amp;&amp; cd forge\nmake build &amp;&amp; make test &amp;&amp; make smoke</code></pre></section>"
+      }
+    }
+  ]
+}

@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  check-and-cross:
+    name: Layering, Version & 10-Target Cross Check
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify layering DAG, version metadata, and standalone boundary
+        run: |
+          python3 scripts/check_layering.py
+          python3 scripts/check_version.py
+          python3 scripts/module_versions.py --check
+
+      - name: Cache Xu SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xu-sdk
+          key: forge-xu-sdk-linux-x64-${{ hashFiles('xu.xun') }}
+
+      - name: Install pinned Xu SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/install_xu_sdk.py --target linux-x64 --dest "${{ runner.temp }}/xu-sdk" --github-env
+
+      - name: Cross-check all 10 targets
+        run: |
+          for target in macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64; do
+            echo "=== check ${target} ==="
+            "$XU" check --target="$target" .
+          done
+
+      - name: Cross-build & package non-runner targets (RISC-V64, LoongArch64, XUOS x64/ARM64)
+        run: |
+          mkdir -p build build/dist
+          "$XU" build --target=linux-riscv64 . -o build/forge-linux-riscv64
+          "$XU" build --target=linux-loongarch64 . -o build/forge-linux-loongarch64
+          "$XU" build --target=xuos-x64 . -o build/forge.xex
+          "$XU" build --target=xuos-arm64 . -o build/forge-arm64.xex
+          python3 scripts/package.py --target linux-riscv64 --bin build/forge-linux-riscv64 --archive
+          python3 scripts/package.py --target linux-loongarch64 --bin build/forge-linux-loongarch64 --archive
+          python3 scripts/package.py --target xuos-x64 --bin build/forge.xex --archive
+          python3 scripts/package.py --target xuos-arm64 --bin build/forge-arm64.xex --archive
+
+      - name: Upload cross-target CI packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-ci-cross
+          path: |
+            build/dist/*.tar.gz
+            build/dist/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error
+
+  build-and-test:
+    name: Build, Test & Package (${{ matrix.target }})
+    needs: check-and-cross
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            os: macos-latest
+            ext: ""
+          - target: macos-x64
+            os: macos-15-intel
+            ext: ""
+          - target: linux-x64
+            os: ubuntu-24.04
+            ext: ""
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            ext: ""
+          - target: windows-x64
+            os: windows-2022
+            ext: ".exe"
+          - target: windows-arm64
+            os: windows-11-arm
+            ext: ".exe"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ endsWith(matrix.target, '-arm64') && 'arm64' || 'x64' }}
+
+      - name: Python3 & MinGW toolchain setup [Windows]
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            PY_BIN="$(command -v python)"
+            cp "$PY_BIN" "$(dirname "$PY_BIN")/python3.exe"
+          fi
+          for cand in "/c/msys64/mingw64/bin" "/c/ProgramData/mingw64/mingw64/bin"; do
+            if [ -x "$cand/gcc.exe" ]; then
+              echo "$cand" >> "$GITHUB_PATH"
+              break
+            fi
+          done
+
+      - name: Cache Xu SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xu-sdk
+          key: forge-xu-sdk-${{ matrix.target }}-${{ hashFiles('xu.xun') }}
+
+      - name: Install pinned Xu SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/install_xu_sdk.py --target "${{ matrix.target }}" --dest "${{ runner.temp }}/xu-sdk" --github-env
+
+      - name: Build native Forge binary
+        run: |
+          mkdir -p build
+          "$XU" build --target="${{ matrix.target }}" . -o "build/forge${{ matrix.ext }}"
+          if [ "$(uname -s)" = "Darwin" ]; then
+            codesign --force --sign - "./build/forge"
+          fi
+
+      - name: Run CLI and headless smoke checks
+        run: |
+          "./build/forge${{ matrix.ext }}" --version
+          "./build/forge${{ matrix.ext }}" --caps
+          "./build/forge${{ matrix.ext }}" --smoke
+          "./build/forge${{ matrix.ext }}" --list-skins
+          "./build/forge${{ matrix.ext }}" --check main.xu
+          "./build/forge${{ matrix.ext }}" --fmt config.xun > /dev/null
+          "./build/forge${{ matrix.ext }}" --headless --screenshot build/ci_shot.png main.xu
+          python3 -c 'import pathlib; b = pathlib.Path("build/ci_shot.png").read_bytes(); assert b[:8] == b"\x89PNG\r\n\x1a\n" and len(b) > 10000, f"bad png ({len(b)} bytes)"'
+
+      - name: Run editor, workbench, and performance test suites
+        run: |
+          "$XU" run tests/editor_test.xu
+          "$XU" run tests/workbench_test.xu
+          "$XU" run tests/perf_test.xu
+
+      - name: Stage release package archive
+        run: |
+          if [ "$(uname -s)" = "Darwin" ]; then
+            python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/forge" --archive --macos-app
+          else
+            python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/forge${{ matrix.ext }}" --archive
+          fi
+
+      - name: Upload native CI package
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-ci-${{ matrix.target }}
+          path: |
+            build/dist/*.tar.gz
+            build/dist/*.zip
+            build/dist/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error

@@ -200,12 +200,33 @@ pub fn platform_save_config(cfg &fcore.ForgeConfig) bool {
     << atomic_write_file("config.xun", text)
 }
 
+pub fn platform_temp_dir() string {
+    os_id := xu_target_os()
+    if os_id == PLAT_XUOS { << "/tmp" }
+    if os_id == PLAT_WINDOWS {
+        t1 := os.getenv("TEMP")
+        if t1.len > 0 { << t1 }
+        t2 := os.getenv("TMP")
+        if t2.len > 0 { << t2 }
+        << "."
+    }
+    td := os.getenv("TMPDIR")
+    if td.len > 0 { << td }
+    << "/tmp"
+}
+
 pub fn platform_initial_cwd() string {
-    if xu_target_os() == PLAT_XUOS { << "/tmp" }
+    os_id := xu_target_os()
+    if os_id == PLAT_XUOS { << "/tmp" }
     pwd := os.getenv("PWD")
     if pwd.len > 0 { << pwd }
     home := os.getenv("HOME")
     if home.len > 0 { << home }
+    if os_id == PLAT_WINDOWS {
+        up := os.getenv("USERPROFILE")
+        if up.len > 0 { << up }
+        << "."
+    }
     << "/tmp"
 }
 
@@ -268,6 +289,25 @@ pub fn platform_discover_skin_files(root_dir &string) []string {
     }
     rel_dir := "skins"
     scan_skin_dir_into(&rel_dir, $&seen, $&out)
+    if xu_target_os() != PLAT_XUOS {
+        args := os.args()
+        if args.len > 0 && args[0].len > 0 {
+            exe_dir := plat_path_parent(&args[0])
+            if exe_dir.len > 0 {
+                e_skins := plat_join_path(&exe_dir, &sub)
+                scan_skin_dir_into(&e_skins, $&seen, $&out)
+                up_dir := plat_path_parent(&exe_dir)
+                if up_dir.len > 0 {
+                    u_skins := plat_join_path(&up_dir, &sub)
+                    scan_skin_dir_into(&u_skins, $&seen, $&out)
+                    res_sub := "Resources"
+                    res_dir := plat_join_path(&up_dir, &res_sub)
+                    r_skins := plat_join_path(&res_dir, &sub)
+                    scan_skin_dir_into(&r_skins, $&seen, $&out)
+                }
+            }
+        }
+    }
     << out
 }
 

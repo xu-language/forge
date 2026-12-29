@@ -402,7 +402,9 @@ fn main() {
     // Save As GBK + CRLF roundtrip & language re-detection + reopen
     zh_txt := "// 天工测试\nfn main() {}\n"
     _ := app.handle_text_input(&zh_txt, &fonts)
-    tmp_p := "/tmp/forge_save_as_test.xu"
+    tmp_dir := plat.platform_temp_dir()
+    tmp_p_name := "forge_save_as_test.xu"
+    tmp_p := plat.plat_join_path(&tmp_dir, &tmp_p_name)
     s.check(app.save_active_as(&tmp_p, fcore.ENC_GBK, true), "save_active_as writes GBK + CRLF")
     s.check(!app.save_as_open && !app.panes[new_pi].doc.is_untitled && app.panes[new_pi].doc.lang_id == 1 && app.panes[new_pi].doc.encoding == fcore.ENC_GBK && app.panes[new_pi].doc.crlf, "save_active_as updates metadata & lang")
     raw_disk := plat.try_read(tmp_p + "", "")
@@ -447,7 +449,8 @@ fn main() {
     s.check(cw.handle_key_down(27, 0, &fonts) && !cw.panes[0].doc.has_selection(), "Esc collapses active selection")
 
     // Dirty tab close prompt: Cancel keeps, Discard closes, Save & Close writes named file
-    tmp_close := "/tmp/forge_confirm_close_test.xu"
+    tmp_close_name := "forge_confirm_close_test.xu"
+    tmp_close := plat.plat_join_path(&tmp_dir, &tmp_close_name)
     _ := plat.atomic_write_file(tmp_close + "", "fn a() {}\n")
     cw.open_file(tmp_close + "", 1, 1, &fonts)
     c_idx := cw.active_pane_index()
@@ -513,7 +516,8 @@ fn main() {
     $long_ln := ""
     for _ in 0:18 { long_ln = long_ln + "wrapped_token_segment " }
     long_ln = long_ln + "\nsecond_line\n"
-    tmp_wrap := "/tmp/forge_wrap_test.txt"
+    tmp_wrap_name := "forge_wrap_test.txt"
+    tmp_wrap := plat.plat_join_path(&tmp_dir, &tmp_wrap_name)
     _ := plat.atomic_write_file(tmp_wrap + "", long_ln)
     ca.open_file(tmp_wrap + "", 1, 1, &fonts)
     $rast_w := plat.sw_raster_new(1280, 800)
