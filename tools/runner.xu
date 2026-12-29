@@ -1,0 +1,122 @@
+@forge/tools
+
+fcore #forge/core
+plat #forge/platform
+ftext #forge/text
+#strings
+
+pub struct RunResult {
+    pub ok bool
+    pub exit_code int
+    pub summary string
+    pub lines []string
+    pub diags []Diagnostic
+}
+
+// Parse compiler lines shaped like `path/file.xu:12:4: error: message`.
+pub fn parse_xu_compiler_diagnostics(output &string) []Diagnostic {
+    $out := []Diagnostic{}
+    if output.len == 0 { << out }
+    raw_lines := strings.split(output, "\n")
+    for i in 0:raw_lines.len {
+        tr := strings.trim_space(&raw_lines[i])
+        if tr.len == 0 { -> }
+        is_err := fcore.index_of(&tr, ": error:", 0) >= 0 || fcore.starts_with(&tr, "error:")
+        is_warn := fcore.index_of(&tr, ": warning:", 0) >= 0 || fcore.starts_with(&tr, "warning:")
+        if !is_err && !is_warn { -> }
+        $line_n := 1
+        $col_n := 1
+        $msg := tr + ""
+        c1 := fcore.index_of_byte(&tr, 58, 0)
+        if c1 > 0 && c1 + 1 < tr.len {
+            c2 := fcore.index_of_byte(&tr, 58, c1 + 1)
+            if c2 > c1 + 1 {
+                l_s := tr[c1 + 1 : c2]
+                parsed_l := fcore.parse_int_def(&l_s, 0)
+                if parsed_l > 0 {
+                    line_n = parsed_l
+                    c3 := fcore.index_of_byte(&tr, 58, c2 + 1)
+                    if c3 > c2 + 1 {
+                        col_s := tr[c2 + 1 : c3]
+                        parsed_c := fcore.parse_int_def(&col_s, 0)
+                        if parsed_c > 0 {
+                            col_n = parsed_c
+                            msg = strings.trim_space(&tr[c3 + 1 : tr.len])
+                        } else {
+                            msg = strings.trim_space(&tr[c2 + 1 : tr.len])
+                        }
+                    }
+                }
+            }
+        }
+        sev := fcore.sel_i(is_err, DIAG_ERROR, DIAG_WARN)
+        out.push(Diagnostic{line: line_n, col: col_n, severity: sev, message: msg})
+    }
+    << out
+}
+
+pub fn run_xu_tool(
+    mode string,
+    file_path &string,
+    cwd &string,
+    doc &ftext.TextDocument
+) RunResult {
+    compiler := plat.find_xu_compiler()
+    if compiler.len == 0 || !fcore.ends_with(file_path, ".xu") {
+        res := analyze_document(doc)
+        $out_l := [res.summary + ""]
+        $d_copy := []Diagnostic{}
+        for i in 0:res.diags.len {
+            d := &res.diags[i]
+            out_l.push("Ln " + str(d.line) + ":" + str(d.col) + " " + d.message)
+            d_copy.push(Diagnostic{line: d.line, col: d.col, severity: d.severity, message: d.message + ""})
+        }
+        << RunResult{
+            ok: res.ok,
+            exit_code: fcore.sel_i(res.ok, 0, 1),
+            summary: res.summary + "",
+            lines: out_l,
+            diags: d_copy
+        }
+    }
+
+    $argv := []string{}
+    if mode == "build" {
+        argv.push("build")
+        argv.push(*file_path + "")
+        argv.push("-o")
+        argv.push("/tmp/forge_build.out")
+    } else if mode == "run" {
+        argv.push("run")
+        argv.push(*file_path + "")
+    } else {
+        argv.push("check")
+        argv.push(*file_path + "")
+    }
+    $stdout_s := ""
+    $stderr_s := ""
+    rc := plat.exec_external_cmd(&compiler, &argv, cwd, $&stdout_s, $&stderr_s)
+    combined := stdout_s + fcore.sel_s(stdout_s.len > 0 && stderr_s.len > 0, "\n", "") + stderr_s
+    $lines := []string{}
+    if combined.len > 0 {
+        parts := strings.split(&combined, "\n")
+        for i in 0:parts.len {
+            tr := strings.trim_space(&parts[i])
+            if tr.len > 0 && lines.len < 200 { lines.push(parts[i] + "") }
+        }
+    }
+    if lines.len == 0 {
+        lines.push("(exit=" + str(rc) + ", no output)")
+    }
+    diags := parse_xu_compiler_diagnostics(&combined)
+    ok := rc == 0
+    $summary := "xu " + mode + " " + fcore.path_basename(file_path) + fcore.sel_s(ok, " OK", " failed (exit=" + str(rc) + ")")
+    if !ok && diags.len > 0 {
+        summary = "Ln " + str(diags[0].line) + ":" + str(diags[0].col) + " " + diags[0].message
+    } else if ok && mode == "run" && stdout_s.len > 0 {
+        first_nl := fcore.index_of_byte(&stdout_s, 10, 0)
+        if first_nl > 0 { summary = stdout_s[0:first_nl] }
+        else { summary = stdout_s }
+    }
+    << RunResult{ok: ok, exit_code: rc, summary: summary, lines: lines, diags: diags}
+}

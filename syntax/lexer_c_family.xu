@@ -1,0 +1,260 @@
+@forge/syntax
+
+fcore #forge/core
+
+fn is_cf_kw(lang_id int, tok &string) bool {
+    if *tok == "if" || *tok == "else" || *tok == "for" || *tok == "while" || *tok == "return" ||
+       *tok == "break" || *tok == "continue" || *tok == "switch" || *tok == "case" || *tok == "default" ||
+       *tok == "const" || *tok == "struct" || *tok == "enum" || *tok == "true" || *tok == "false" ||
+       *tok == "null" || *tok == "do" {
+        << true
+    }
+    if lang_id == LANG_CPP {
+        << *tok == "class" || *tok == "public" || *tok == "private" || *tok == "protected" ||
+           *tok == "virtual" || *tok == "override" || *tok == "namespace" || *tok == "using" ||
+           *tok == "template" || *tok == "typename" || *tok == "constexpr" || *tok == "consteval" ||
+           *tok == "auto" || *tok == "nullptr" || *tok == "new" || *tok == "delete" || *tok == "try" ||
+           *tok == "catch" || *tok == "throw" || *tok == "noexcept" || *tok == "static" || *tok == "extern" ||
+           *tok == "typedef" || *tok == "sizeof" || *tok == "alignof" || *tok == "operator" || *tok == "inline"
+    }
+    if lang_id == LANG_RUST {
+        << *tok == "fn" || *tok == "let" || *tok == "mut" || *tok == "pub" || *tok == "impl" ||
+           *tok == "trait" || *tok == "match" || *tok == "use" || *tok == "mod" || *tok == "async" ||
+           *tok == "await" || *tok == "crate" || *tok == "where" || *tok == "loop" || *tok == "move" ||
+           *tok == "ref" || *tok == "unsafe" || *tok == "extern" || *tok == "static" || *tok == "type" ||
+           *tok == "as" || *tok == "in" || *tok == "self" || *tok == "super" || *tok == "dyn"
+    }
+    if lang_id == LANG_GO {
+        << *tok == "func" || *tok == "package" || *tok == "import" || *tok == "var" || *tok == "type" ||
+           *tok == "go" || *tok == "defer" || *tok == "chan" || *tok == "select" || *tok == "range" ||
+           *tok == "nil" || *tok == "interface" || *tok == "map" || *tok == "fallthrough" || *tok == "goto"
+    }
+    if lang_id == LANG_ZIG {
+        << *tok == "fn" || *tok == "pub" || *tok == "var" || *tok == "try" || *tok == "catch" ||
+           *tok == "defer" || *tok == "errdefer" || *tok == "orelse" || *tok == "unreachable" ||
+           *tok == "undefined" || *tok == "comptime" || *tok == "inline" || *tok == "union" ||
+           *tok == "error" || *tok == "test" || *tok == "and" || *tok == "or" || *tok == "extern"
+    }
+    if lang_id == LANG_JS || lang_id == LANG_TS {
+        if *tok == "function" || *tok == "let" || *tok == "var" || *tok == "import" || *tok == "export" ||
+           *tok == "from" || *tok == "async" || *tok == "await" || *tok == "class" || *tok == "extends" ||
+           *tok == "new" || *tok == "this" || *tok == "super" || *tok == "try" || *tok == "catch" ||
+           *tok == "finally" || *tok == "throw" || *tok == "typeof" || *tok == "instanceof" ||
+           *tok == "undefined" || *tok == "of" || *tok == "in" || *tok == "yield" || *tok == "static" {
+            << true
+        }
+        if lang_id == LANG_TS {
+            << *tok == "interface" || *tok == "type" || *tok == "implements" || *tok == "readonly" ||
+               *tok == "private" || *tok == "public" || *tok == "protected" || *tok == "abstract" ||
+               *tok == "declare" || *tok == "keyof" || *tok == "infer" || *tok == "as" || *tok == "satisfies"
+        }
+        << false
+    }
+    if lang_id == LANG_JAVA {
+        << *tok == "class" || *tok == "interface" || *tok == "extends" || *tok == "implements" ||
+           *tok == "public" || *tok == "private" || *tok == "protected" || *tok == "static" ||
+           *tok == "final" || *tok == "abstract" || *tok == "new" || *tok == "this" || *tok == "super" ||
+           *tok == "package" || *tok == "import" || *tok == "try" || *tok == "catch" || *tok == "finally" ||
+           *tok == "throw" || *tok == "throws" || *tok == "void" || *tok == "record" || *tok == "var"
+    }
+    if lang_id == LANG_KOTLIN {
+        << *tok == "fun" || *tok == "val" || *tok == "var" || *tok == "class" || *tok == "object" ||
+           *tok == "interface" || *tok == "data" || *tok == "sealed" || *tok == "when" || *tok == "in" ||
+           *tok == "is" || *tok == "package" || *tok == "import" || *tok == "override" || *tok == "open" ||
+           *tok == "private" || *tok == "public" || *tok == "suspend" || *tok == "companion" || *tok == "this"
+    }
+    if lang_id == LANG_CSHARP {
+        << *tok == "class" || *tok == "interface" || *tok == "namespace" || *tok == "using" ||
+           *tok == "public" || *tok == "private" || *tok == "protected" || *tok == "internal" ||
+           *tok == "static" || *tok == "readonly" || *tok == "override" || *tok == "virtual" ||
+           *tok == "async" || *tok == "await" || *tok == "var" || *tok == "new" || *tok == "this" ||
+           *tok == "base" || *tok == "try" || *tok == "catch" || *tok == "finally" || *tok == "throw" || *tok == "record"
+    }
+    if lang_id == LANG_SWIFT {
+        << *tok == "func" || *tok == "let" || *tok == "var" || *tok == "class" || *tok == "protocol" ||
+           *tok == "extension" || *tok == "import" || *tok == "guard" || *tok == "defer" || *tok == "in" ||
+           *tok == "where" || *tok == "async" || *tok == "await" || *tok == "try" || *tok == "catch" ||
+           *tok == "throws" || *tok == "throw" || *tok == "nil" || *tok == "self" || *tok == "public" ||
+           *tok == "private" || *tok == "internal" || *tok == "override" || *tok == "init" || *tok == "actor"
+    }
+    if lang_id == LANG_GLSL {
+        << *tok == "uniform" || *tok == "varying" || *tok == "attribute" || *tok == "in" || *tok == "out" ||
+           *tok == "inout" || *tok == "layout" || *tok == "precision" || *tok == "discard" || *tok == "fn" ||
+           *tok == "var" || *tok == "let" || *tok == "vertex" || *tok == "fragment" || *tok == "compute" ||
+           *tok == "shader_type" || *tok == "void" || *tok == "flat" || *tok == "smooth"
+    }
+    << *tok == "static" || *tok == "extern" || *tok == "typedef" || *tok == "sizeof" || *tok == "void" ||
+       *tok == "union" || *tok == "volatile" || *tok == "register" || *tok == "inline" || *tok == "goto"
+}
+
+fn is_cf_type(lang_id int, tok &string) bool {
+    if *tok == "void" || *tok == "bool" || *tok == "boolean" || *tok == "char" || *tok == "int" ||
+       *tok == "long" || *tok == "short" || *tok == "byte" || *tok == "float" || *tok == "double" ||
+       *tok == "unsigned" || *tok == "signed" || *tok == "size_t" || *tok == "string" || *tok == "str" {
+        << true
+    }
+    if lang_id == LANG_RUST || lang_id == LANG_ZIG {
+        << *tok == "u8" || *tok == "u16" || *tok == "u32" || *tok == "u64" || *tok == "u128" || *tok == "usize" ||
+           *tok == "i8" || *tok == "i16" || *tok == "i32" || *tok == "i64" || *tok == "i128" || *tok == "isize" ||
+           *tok == "f16" || *tok == "f32" || *tok == "f64" || *tok == "anytype" || *tok == "Self" ||
+           *tok == "String" || *tok == "Vec" || *tok == "Option" || *tok == "Result"
+    }
+    if lang_id == LANG_GO {
+        << *tok == "int8" || *tok == "int16" || *tok == "int32" || *tok == "int64" ||
+           *tok == "uint" || *tok == "uint8" || *tok == "uint16" || *tok == "uint32" || *tok == "uint64" ||
+           *tok == "uintptr" || *tok == "float32" || *tok == "float64" || *tok == "rune" || *tok == "any" || *tok == "error"
+    }
+    if lang_id == LANG_TS || lang_id == LANG_JS {
+        << *tok == "number" || *tok == "symbol" || *tok == "bigint" || *tok == "unknown" || *tok == "never" || *tok == "object"
+    }
+    if lang_id == LANG_GLSL {
+        << *tok == "vec2" || *tok == "vec3" || *tok == "vec4" || *tok == "ivec2" || *tok == "ivec3" || *tok == "ivec4" ||
+           *tok == "mat2" || *tok == "mat3" || *tok == "mat4" || *tok == "sampler2D" || *tok == "samplerCube" ||
+           *tok == "f32" || *tok == "i32" || *tok == "u32" || *tok == "float2" || *tok == "float3" || *tok == "float4"
+    }
+    << *tok == "int8_t" || *tok == "uint8_t" || *tok == "int16_t" || *tok == "uint16_t" ||
+       *tok == "int32_t" || *tok == "uint32_t" || *tok == "int64_t" || *tok == "uint64_t" ||
+       *tok == "uintptr_t" || *tok == "ssize_t" || *tok == "decimal" || *tok == "Unit" || *tok == "Any"
+}
+
+fn is_cf_op2(c int, c1 int) bool {
+    << (c == 61 && c1 == 62) || (c == 45 && c1 == 62) || (c == 58 && c1 == 58) ||
+       (c == 58 && c1 == 61) || (c == 60 && c1 == 45) || (c == 63 && c1 == 46) ||
+       (c == 63 && c1 == 63) || (c == 61 && c1 == 61) || (c == 33 && c1 == 61) ||
+       (c == 60 && c1 == 61) || (c == 62 && c1 == 61) || (c == 38 && c1 == 38) ||
+       (c == 124 && c1 == 124)
+}
+
+pub fn lex_c_family_state(lang_id int, line &string, state $&int) []TokenSpan {
+    $out := []TokenSpan{}
+    n := line.len
+    if n == 0 { << out }
+    $i := 0
+    if *state == LEX_BLK_CMT {
+        i = scan_delim_cont(line, "*/", state, $&out)
+        if *state == LEX_BLK_CMT { << out }
+    } else if *state == LEX_BACKTICK {
+        $closed := false
+        end_pos := scan_until_quote(line, 0, 96, lang_id != LANG_GO, $&closed)
+        emit_span($&out, 0, end_pos, TOK_STR, false)
+        if !closed { << out }
+        *state = LEX_NORMAL
+        i = end_pos
+    }
+
+    // C / C++ / GLSL preprocessor line
+    ws := skip_ws(line, i)
+    if i == 0 && ws < n && ((*line)[ws] & 255) == 35 && (lang_id == LANG_C || lang_id == LANG_CPP || lang_id == LANG_GLSL) {
+        $j := skip_ws(line, ws + 1)
+        while j < n && fcore.is_ident_cont((*line)[j] & 255) { j += 1 }
+        emit_span($&out, ws, j, TOK_MOD, true)
+        $k := j
+        while k < n {
+            kc := (*line)[k] & 255
+            if kc == 47 && k + 1 < n && ((*line)[k + 1] & 255) == 47 {
+                emit_span($&out, k, n, TOK_CMT, false)
+                << out
+            }
+            if kc == 60 || kc == 34 {
+                q := fcore.sel_i(kc == 60, 62, 34)
+                s0 := k
+                k = scan_quoted_str(line, k, q, false)
+                emit_span($&out, s0, k, TOK_STR, false)
+                ->
+            }
+            k += 1
+        }
+        << out
+    }
+    // Rust attributes #[...] / #![...]
+    if i == 0 && ws < n && ((*line)[ws] & 255) == 35 && lang_id == LANG_RUST {
+        if ws + 1 < n && (((*line)[ws + 1] & 255) == 91 || ((*line)[ws + 1] & 255) == 33) {
+            emit_span($&out, ws, n, TOK_ANNO, true)
+            << out
+        }
+    }
+
+    while i < n {
+        c := (*line)[i] & 255
+        if c == 32 || c == 9 {
+            i += 1
+            ->
+        }
+        if c == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 47 {
+            emit_span($&out, i, n, TOK_CMT, false)
+            << out
+        }
+        if c == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 42 {
+            i = scan_delim_open(line, i, 2, "*/", LEX_BLK_CMT, state, $&out)
+            if *state == LEX_BLK_CMT { << out }
+            ->
+        }
+        // Annotations / decorators / Zig builtins (@...)
+        if c == 64 && (lang_id == LANG_ZIG || lang_id == LANG_JAVA || lang_id == LANG_KOTLIN || lang_id == LANG_SWIFT || lang_id == LANG_TS || lang_id == LANG_JS || lang_id == LANG_GLSL) {
+            s0 := i
+            i = scan_ident(line, i, false)
+            if i > s0 + 1 {
+                emit_span($&out, s0, i, TOK_ANNO, true)
+                ->
+            }
+        }
+        // Rust lifetime 'a vs char literal 'x'
+        if c == 39 && lang_id == LANG_RUST && i + 1 < n && fcore.is_ident_start((*line)[i + 1] & 255) {
+            j := scan_ident(line, i + 1, false)
+            if j >= n || ((*line)[j] & 255) != 39 {
+                emit_span($&out, i, j, TOK_OWN, false)
+                i = j
+                ->
+            }
+        }
+        // Backtick multi-line raw/template strings (Go/JS/TS)
+        if c == 96 && (lang_id == LANG_GO || lang_id == LANG_JS || lang_id == LANG_TS) {
+            s0 := i
+            $closed := false
+            i = scan_until_quote(line, i + 1, 96, lang_id != LANG_GO, $&closed)
+            if !closed { *state = LEX_BACKTICK }
+            emit_span($&out, s0, i, TOK_STR, false)
+            ->
+        }
+        if c == 34 || c == 39 {
+            s0 := i
+            i = scan_quoted_str(line, i, c, true)
+            emit_span($&out, s0, i, TOK_STR, false)
+            ->
+        }
+        if c >= 48 && c <= 57 {
+            s0 := i
+            i = scan_number_end(line, i, true)
+            emit_span($&out, s0, i, TOK_NUM, false)
+            ->
+        }
+        if fcore.is_ident_start(c) {
+            s0 := i
+            i = scan_ident(line, i, false)
+            tok := (*line)[s0:i]
+            if lang_id == LANG_RUST && i < n && ((*line)[i] & 255) == 33 && (i + 1 >= n || ((*line)[i + 1] & 255) != 61) {
+                i += 1
+                emit_span($&out, s0, i, TOK_ANNO, true)
+            } else if is_cf_kw(lang_id, &tok) {
+                emit_span($&out, s0, i, TOK_KW, true)
+            } else if is_cf_type(lang_id, &tok) {
+                emit_span($&out, s0, i, TOK_TYPE, false)
+            } else if i < n && ((*line)[i] & 255) == 40 {
+                emit_span($&out, s0, i, TOK_FN, false)
+            } else if is_upper_ident(&tok) {
+                emit_span($&out, s0, i, TOK_TYPE, false)
+            } else {
+                emit_span($&out, s0, i, TOK_NORMAL, false)
+            }
+            ->
+        }
+        if i + 1 < n && is_cf_op2(c, (*line)[i + 1] & 255) {
+            emit_span($&out, i, i + 2, TOK_OP, false)
+            i += 2
+            ->
+        }
+        emit_span($&out, i, i + 1, TOK_PUNC, false)
+        i += 1
+    }
+    << out
+}

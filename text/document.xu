@@ -1,0 +1,461 @@
+@forge/text
+
+fcore #forge/core
+
+pub struct Cursor {
+    pub anchor int
+    pub head int
+    pub desired_vcol int
+}
+
+pub struct TextDocument {
+    pub path string
+    pub title string
+    pub lang_id int
+    pub crlf bool
+    pub read_only bool
+    pub dirty bool
+    pub version int
+    pub saved_version int
+    pub table PieceTable
+    pub history EditHistory
+    pub cursors []Cursor
+}
+
+pub fn cursor_start(c &Cursor) int { << fcore.min_i(c.anchor, c.head) }
+pub fn cursor_end(c &Cursor) int { << fcore.max_i(c.anchor, c.head) }
+pub fn cursor_has_sel(c &Cursor) bool { << c.anchor != c.head }
+
+pub fn default_hello_xu() string {
+    << "@main\n\n// Forge (天工) · Standalone Pure-Xu Code & Text Editor\nfn main() int {\n    msg := \"Hello from Forge!\"\n    println(msg)\n    << 0\n}\n"
+}
+
+pub fn doc_from_string(path string, raw &string, lang_id int) TextDocument {
+    $was_crlf := false
+    lf := fcore.normalize_newlines_lf(raw, $&was_crlf)
+    base := fcore.path_basename(&path)
+    title := fcore.sel_s(base.len > 0, base, "Untitled")
+    << TextDocument{
+        path: path + "",
+        title: title,
+        lang_id: lang_id,
+        crlf: was_crlf,
+        read_only: false,
+        dirty: false,
+        version: 1,
+        saved_version: 1,
+        table: piece_table_from_text(&lf),
+        history: history_new(512),
+        cursors: [Cursor{anchor: 0, head: 0, desired_vcol: -1}]
+    }
+}
+
+pub fn doc_default_hello_xu(path string, lang_id int) TextDocument {
+    s := default_hello_xu()
+    << doc_from_string(path, &s, lang_id)
+}
+
+pub fn (d &TextDocument) line_count() int { << d.table.line_count() }
+pub fn (d &TextDocument) line_text(row int) string { << d.table.line_text(row) }
+pub fn (d &TextDocument) line_len(row int) int { << d.table.line_len(row) }
+
+pub fn (d &TextDocument) primary_offset() int {
+    if d.cursors.len == 0 { << 0 }
+    << d.cursors[0].head
+}
+
+pub fn (d &TextDocument) primary_line_col(out_row $&int, out_col $&int) {
+    d.table.offset_to_line_col(d.primary_offset(), out_row, out_col)
+}
+
+pub fn (d &TextDocument) primary_row() int {
+    $r := 0
+    $c := 0
+    d.primary_line_col($&r, $&c)
+    << r
+}
+
+pub fn (d &TextDocument) primary_col() int {
+    $r := 0
+    $c := 0
+    d.primary_line_col($&r, $&c)
+    << c
+}
+
+pub fn (d &TextDocument) has_selection() bool {
+    for i in 0:d.cursors.len {
+        if d.cursors[i].anchor != d.cursors[i].head { << true }
+    }
+    << false
+}
+
+pub fn (d &TextDocument) selected_text() string {
+    if d.cursors.len == 0 { << "" }
+    s := cursor_start(&d.cursors[0])
+    e := cursor_end(&d.cursors[0])
+    if s >= e { << "" }
+    << d.table.slice(s, e)
+}
+
+pub fn (d $&TextDocument) set_cursor_pos(offset int, extend_sel bool) {
+    off := fcore.clamp_i(offset, 0, d.table.total_len)
+    if d.cursors.len == 0 {
+        d.cursors.push(Cursor{anchor: off, head: off, desired_vcol: -1})
+        <<
+    }
+    $anc := off
+    if extend_sel { anc = d.cursors[0].anchor }
+    d.cursors = [Cursor{anchor: anc, head: off, desired_vcol: -1}]
+}
+
+pub fn (d $&TextDocument) set_cursor_line_col(row int, col int, extend_sel bool) {
+    off := d.table.line_col_to_offset(row, col)
+    d.set_cursor_pos(off, extend_sel)
+}
+
+pub fn (d $&TextDocument) mark_saved() {
+    d.saved_version = d.version
+    d.dirty = false
+}
+
+fn (d $&TextDocument) bump_version() {
+    d.version += 1
+    d.dirty = d.version != d.saved_version
+}
+
+fn (d $&TextDocument) apply_raw_edit(offset int, del_len int, ins &string, grp int) {
+    ba := d.cursors[0].anchor
+    bh := d.cursors[0].head
+    off := fcore.clamp_i(offset, 0, d.table.total_len)
+    de := fcore.clamp_i(off + del_len, off, d.table.total_len)
+    deleted := d.table.slice(off, de)
+    if de > off { d.table.delete_range(off, de) }
+    if ins.len > 0 { d.table.insert(off, ins) }
+    after_pos := off + ins.len
+    d.history.record(EditOp{
+        offset: off, deleted: deleted, inserted: *ins + "",
+        before_anchor: ba, before_head: bh,
+        after_anchor: after_pos, after_head: after_pos,
+        group_kind: grp
+    })
+    d.bump_version()
+}
+
+fn sort_cursor_indices_desc(cursors &[]Cursor) []int {
+    $idxs := []int{}
+    for i in 0:cursors.len { idxs.push(i) }
+    $i := 1
+    while i < idxs.len {
+        $j := i
+        while j > 0 {
+            pj := j - 1
+            a_idx := idxs[j]
+            b_idx := idxs[pj]
+            if cursor_start(&cursors[a_idx]) <= cursor_start(&cursors[b_idx]) { <- }
+            idxs[j] = b_idx
+            idxs[pj] = a_idx
+            j -= 1
+        }
+        i += 1
+    }
+    << idxs
+}
+
+fn closing_pair_for(ch int) string {
+    if ch == 40 { << ")" }
+    if ch == 91 { << "]" }
+    if ch == 123 { << "}" }
+    if ch == 34 { << "\"" }
+    if ch == 39 { << "'" }
+    << ""
+}
+
+fn is_closing_delim(ch int) bool {
+    << ch == 41 || ch == 93 || ch == 125 || ch == 34 || ch == 39
+}
+
+pub fn (d $&TextDocument) insert_text(raw_text &string, auto_pairs bool, tab_size int, insert_spaces bool) {
+    if d.read_only || raw_text.len == 0 { << }
+    $dummy := false
+    text := fcore.normalize_newlines_lf(raw_text, $&dummy)
+    if d.cursors.len == 0 { d.cursors.push(Cursor{anchor: 0, head: 0, desired_vcol: -1}) }
+
+    // Fast path for single cursor with auto-close & skip-over support.
+    if d.cursors.len == 1 {
+        c := d.cursors[0]
+        s := cursor_start(&c)
+        e := cursor_end(&c)
+        if auto_pairs && text.len == 1 {
+            ch := text[0] & 255
+            if s == e && is_closing_delim(ch) && e < d.table.total_len {
+                nxt := d.table.slice(e, e + 1)
+                if nxt.len == 1 && (nxt[0] & 255) == ch {
+                    d.cursors[0] = Cursor{anchor: e + 1, head: e + 1, desired_vcol: -1}
+                    <<
+                }
+            }
+            cls := closing_pair_for(ch)
+            if cls.len == 1 {
+                if s < e {
+                    sel := d.table.slice(s, e)
+                    wrapped := text + sel + cls
+                    d.apply_raw_edit(s, e - s, &wrapped, GROUP_ATOM)
+                    d.cursors[0] = Cursor{anchor: s + 1, head: s + 1 + sel.len, desired_vcol: -1}
+                    <<
+                }
+                paired := text + cls
+                d.apply_raw_edit(s, 0, &paired, GROUP_ATOM)
+                d.cursors[0] = Cursor{anchor: s + 1, head: s + 1, desired_vcol: -1}
+                <<
+            }
+        }
+        $ins := text
+        if text == "\t" && insert_spaces {
+            $r := 0
+            $col := 0
+            d.table.offset_to_line_col(s, $&r, $&col)
+            ln := d.table.line_text(r)
+            vcol := fcore.line_visual_col(&ln, col, tab_size)
+            $ts := fcore.max_i(1, tab_size)
+            if ts <= 0 { ts = 4 }
+            n_sp := ts - (vcol % ts)
+            ins = fcore.repeat_spaces(n_sp)
+        }
+        grp := fcore.sel_i(s == e && ins.len == 1, GROUP_INSERT, GROUP_ATOM)
+        d.apply_raw_edit(s, e - s, &ins, grp)
+        pos := s + ins.len
+        d.cursors[0] = Cursor{anchor: pos, head: pos, desired_vcol: -1}
+        <<
+    }
+
+    // Multi-cursor edit applied in reverse offset order.
+    order := sort_cursor_indices_desc(&d.cursors)
+    $ins_s := text + ""
+    if text == "\t" && insert_spaces { ins_s = fcore.repeat_spaces(fcore.clamp_i(tab_size, 1, 16)) }
+    $deltas := []int{}
+    for _ in 0:d.cursors.len { deltas.push(0) }
+    for oi in 0:order.len {
+        ci := order[oi]
+        s := cursor_start(&d.cursors[ci])
+        e := cursor_end(&d.cursors[ci])
+        d.apply_raw_edit(s, e - s, &ins_s, GROUP_ATOM)
+        delta := ins_s.len - (e - s)
+        d.cursors[ci] = Cursor{anchor: s + ins_s.len, head: s + ins_s.len, desired_vcol: -1}
+        for oj in 0:oi {
+            cj := order[oj]
+            d.cursors[cj].anchor += delta
+            d.cursors[cj].head += delta
+        }
+    }
+}
+
+pub fn (d $&TextDocument) insert_newline(auto_indent bool, tab_size int, insert_spaces bool) {
+    if d.read_only { << }
+    if d.cursors.len != 1 {
+        nl := "\n"
+        d.insert_text(&nl, false, tab_size, insert_spaces)
+        <<
+    }
+    s := cursor_start(&d.cursors[0])
+    e := cursor_end(&d.cursors[0])
+    $r := 0
+    $col := 0
+    d.table.offset_to_line_col(s, $&r, $&col)
+    ln := d.table.line_text(r)
+    $indent := ""
+    if auto_indent {
+        $i := 0
+        while i < ln.len && i < col {
+            ch := ln[i] & 255
+            if ch == 32 || ch == 9 { indent.push_byte(ch) } else { <- }
+            i += 1
+        }
+        prev_c := fcore.sel_i(col > 0 && col <= ln.len, ln[col - 1] & 255, 0)
+        next_c := fcore.sel_i(col < ln.len, ln[col] & 255, 0)
+        extra := fcore.sel_s(insert_spaces, fcore.repeat_spaces(fcore.clamp_i(tab_size, 1, 8)), "\t")
+        if prev_c == 123 && next_c == 125 {
+            ins := "\n" + indent + extra + "\n" + indent
+            d.apply_raw_edit(s, e - s, &ins, GROUP_ATOM)
+            pos := s + 1 + indent.len + extra.len
+            d.cursors[0] = Cursor{anchor: pos, head: pos, desired_vcol: -1}
+            <<
+        }
+        if prev_c == 123 || prev_c == 58 { indent = indent + extra }
+    }
+    ins := "\n" + indent
+    d.apply_raw_edit(s, e - s, &ins, GROUP_ATOM)
+    pos := s + ins.len
+    d.cursors[0] = Cursor{anchor: pos, head: pos, desired_vcol: -1}
+}
+
+pub fn (d $&TextDocument) backspace(auto_pairs bool) {
+    if d.read_only || d.cursors.len == 0 { << }
+    if d.cursors.len == 1 {
+        s := cursor_start(&d.cursors[0])
+        e := cursor_end(&d.cursors[0])
+        empty := ""
+        if s < e {
+            d.apply_raw_edit(s, e - s, &empty, GROUP_ATOM)
+            d.cursors[0] = Cursor{anchor: s, head: s, desired_vcol: -1}
+            <<
+        }
+        if s <= 0 { << }
+        if auto_pairs && s < d.table.total_len {
+            prev_ch := d.table.slice(s - 1, s)
+            next_ch := d.table.slice(s, s + 1)
+            if prev_ch.len == 1 && next_ch.len == 1 {
+                cls := closing_pair_for(prev_ch[0] & 255)
+                if cls.len == 1 && cls == next_ch {
+                    d.apply_raw_edit(s - 1, 2, &empty, GROUP_ATOM)
+                    d.cursors[0] = Cursor{anchor: s - 1, head: s - 1, desired_vcol: -1}
+                    <<
+                }
+            }
+        }
+        $r := 0
+        $col := 0
+        d.table.offset_to_line_col(s, $&r, $&col)
+        $del_start := s - 1
+        if col > 0 {
+            ln := d.table.line_text(r)
+            del_start = s - (col - fcore.utf8_prev_char_start(&ln, col))
+        }
+        d.apply_raw_edit(del_start, s - del_start, &empty, GROUP_DELETE)
+        d.cursors[0] = Cursor{anchor: del_start, head: del_start, desired_vcol: -1}
+        <<
+    }
+    order := sort_cursor_indices_desc(&d.cursors)
+    empty := ""
+    for oi in 0:order.len {
+        ci := order[oi]
+        s := cursor_start(&d.cursors[ci])
+        e := cursor_end(&d.cursors[ci])
+        $ds := s
+        $dl := e - s
+        if ds == e && ds > 0 {
+            ds -= 1
+            dl = 1
+        }
+        if dl > 0 {
+            d.apply_raw_edit(ds, dl, &empty, GROUP_ATOM)
+            d.cursors[ci] = Cursor{anchor: ds, head: ds, desired_vcol: -1}
+            for oj in 0:oi {
+                cj := order[oj]
+                d.cursors[cj].anchor -= dl
+                d.cursors[cj].head -= dl
+            }
+        }
+    }
+}
+
+pub fn (d $&TextDocument) delete_forward() {
+    if d.read_only || d.cursors.len == 0 { << }
+    s := cursor_start(&d.cursors[0])
+    e := cursor_end(&d.cursors[0])
+    empty := ""
+    if s < e {
+        d.apply_raw_edit(s, e - s, &empty, GROUP_ATOM)
+        d.cursors = [Cursor{anchor: s, head: s, desired_vcol: -1}]
+        <<
+    }
+    if s >= d.table.total_len { << }
+    $r := 0
+    $col := 0
+    d.table.offset_to_line_col(s, $&r, $&col)
+    $del_len := 1
+    ln := d.table.line_text(r)
+    if col < ln.len {
+        del_len = fcore.utf8_next_char_end(&ln, col) - col
+    }
+    d.apply_raw_edit(s, del_len, &empty, GROUP_ATOM)
+    d.cursors = [Cursor{anchor: s, head: s, desired_vcol: -1}]
+}
+
+pub fn (d $&TextDocument) delete_word_back() {
+    if d.read_only || d.cursors.len == 0 { << }
+    s := cursor_start(&d.cursors[0])
+    e := cursor_end(&d.cursors[0])
+    if s < e {
+        empty := ""
+        d.apply_raw_edit(s, e - s, &empty, GROUP_ATOM)
+        d.cursors = [Cursor{anchor: s, head: s, desired_vcol: -1}]
+        <<
+    }
+    if s <= 0 { << }
+    d.move_word_left(true)
+    ns := cursor_start(&d.cursors[0])
+    ne := cursor_end(&d.cursors[0])
+    empty := ""
+    d.apply_raw_edit(ns, ne - ns, &empty, GROUP_ATOM)
+    d.cursors = [Cursor{anchor: ns, head: ns, desired_vcol: -1}]
+}
+
+pub fn (d $&TextDocument) undo() bool {
+    if d.read_only || d.history.undo_stack.len == 0 { << false }
+    op := d.history.pop_undo()
+    if op.inserted.len > 0 { d.table.delete_range(op.offset, op.offset + op.inserted.len) }
+    if op.deleted.len > 0 { d.table.insert(op.offset, &op.deleted) }
+    ba := fcore.clamp_i(op.before_anchor, 0, d.table.total_len)
+    bh := fcore.clamp_i(op.before_head, 0, d.table.total_len)
+    d.cursors = [Cursor{anchor: ba, head: bh, desired_vcol: -1}]
+    d.bump_version()
+    << true
+}
+
+pub fn (d $&TextDocument) redo() bool {
+    if d.read_only || d.history.redo_stack.len == 0 { << false }
+    op := d.history.pop_redo()
+    if op.deleted.len > 0 { d.table.delete_range(op.offset, op.offset + op.deleted.len) }
+    if op.inserted.len > 0 { d.table.insert(op.offset, &op.inserted) }
+    aa := fcore.clamp_i(op.after_anchor, 0, d.table.total_len)
+    ah := fcore.clamp_i(op.after_head, 0, d.table.total_len)
+    d.cursors = [Cursor{anchor: aa, head: ah, desired_vcol: -1}]
+    d.bump_version()
+    << true
+}
+
+pub fn (d $&TextDocument) replace_whole_text(new_text &string) bool {
+    if d.read_only { << false }
+    $dummy := false
+    norm := fcore.normalize_newlines_lf(new_text, $&dummy)
+    cur := d.table.slice(0, d.table.total_len)
+    if norm == cur { << false }
+    $prev_row := 0
+    $prev_col := 0
+    d.primary_line_col($&prev_row, $&prev_col)
+    d.apply_raw_edit(0, d.table.total_len, &norm, GROUP_ATOM)
+    new_off := d.table.line_col_to_offset(prev_row, prev_col)
+    d.cursors = [Cursor{anchor: new_off, head: new_off, desired_vcol: -1}]
+    << true
+}
+
+pub fn (d &TextDocument) serialize_for_save(trim_trailing bool, final_newline bool) string {
+    $raw := d.table.slice(0, d.table.total_len)
+    if trim_trailing {
+        $out := ""
+        $pos := 0
+        while pos <= raw.len {
+            $nl := fcore.index_of_byte(&raw, 10, pos)
+            $is_last := false
+            if nl < 0 {
+                nl = raw.len
+                is_last = true
+            }
+            $end := nl
+            while end > pos {
+                ch := raw[end - 1] & 255
+                if ch == 32 || ch == 9 { end -= 1 } else { <- }
+            }
+            out.push_str(raw[pos:end])
+            if !is_last { out.push_byte(10) }
+            else { <- }
+            pos = nl + 1
+        }
+        raw = out
+    }
+    if final_newline && raw.len > 0 && (raw[raw.len - 1] & 255) != 10 {
+        raw.push_byte(10)
+    }
+    if !d.crlf { << raw }
+    << fcore.encode_lf_to_crlf(&raw)
+}

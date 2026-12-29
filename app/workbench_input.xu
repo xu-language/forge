@@ -1,0 +1,629 @@
+@forge/app
+
+fcore #forge/core
+plat #forge/platform
+fsrch #forge/search
+frend #forge/render
+
+fn (a $&ForgeApp) run_find_jump(forward bool) {
+    pi := a.active_pane_index()
+    if pi < 0 || a.find_query.len == 0 { << }
+    a.panes[pi].refresh_search(&a.find_query, &a.search_opts)
+    if a.panes[pi].search_matches.len == 0 { << }
+    cur_off := a.panes[pi].doc.primary_offset()
+    idx := fcore.sel_i(forward, fsrch.find_next_index(&a.panes[pi].search_matches, cur_off + 1), fsrch.find_prev_index(&a.panes[pi].search_matches, cur_off))
+    a.panes[pi].active_match = idx
+    mt := a.panes[pi].search_matches[idx]
+    a.panes[pi].doc.cursors = [a.panes[pi].doc.cursors[0]]
+    a.panes[pi].doc.set_cursor_pos(mt.byte_start, false)
+    a.panes[pi].doc.set_cursor_pos(mt.byte_end, true)
+    a.needs_full_redraw = true
+}
+
+fn (a $&ForgeApp) handle_overlay_text(text &string) bool {
+    if a.is_studio_text_focused() {
+        << handle_skin_studio_text(a, text)
+    }
+    if a.palette_open {
+        a.palette_query = a.palette_query + *text
+        a.palette_sel = 0
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.quick_open {
+        a.quick_query = a.quick_query + *text
+        a.quick_sel = 0
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.goto_open {
+        for i in 0:text.len {
+            c := (*text)[i] & 255
+            if c >= 48 && c <= 57 && a.goto_buf.len < 7 {
+                $gb := a.goto_buf + ""
+                gb.push_byte(c)
+                a.goto_buf = gb
+            }
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.find_open {
+        if a.find_focus == 1 && a.replace_open {
+            a.replace_query = a.replace_query + *text
+        } else {
+            a.find_query = a.find_query + *text
+            pi := a.active_pane_index()
+            if pi >= 0 { a.panes[pi].refresh_search(&a.find_query, &a.search_opts) }
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    << false
+}
+
+pub fn (a $&ForgeApp) handle_text_input(text &string, fonts &frend.FontContext) bool {
+    if text.len == 0 { << false }
+    if a.handle_overlay_text(text) { << true }
+    pi := a.active_pane_index()
+    if pi < 0 { << false }
+    a.cursor_phase_on = true
+    a.blink_tick = 0
+    ok := a.panes[pi].handle_text_input(text, &a.cfg, fonts)
+    if ok { a.needs_full_redraw = true }
+    << ok
+}
+
+fn step_list_query_key(code int, query $&string, sel $&int, total int) int {
+    // Returns: 0 = handled, 1 = escape (close), 2 = enter (accept selected).
+    if code == 27 { << 1 }
+    if code == fcore.KEY_UP {
+        *sel = fcore.max_i(0, *sel - 1)
+    } else if code == fcore.KEY_DOWN {
+        *sel = fcore.clamp_i(*sel + 1, 0, fcore.max_i(0, total - 1))
+    } else if code == 8 || code == 127 {
+        if query.len > 0 { *query = (*query)[0 : query.len - 1] }
+        *sel = 0
+    } else if code == 10 || code == 13 {
+        << 2
+    } else if code >= 32 && code < 127 {
+        *query = *query + fcore.ascii_char(code)
+        *sel = 0
+    }
+    << 0
+}
+
+fn (a $&ForgeApp) handle_overlay_key(code int, fonts &frend.FontContext) bool {
+    if a.is_studio_text_focused() {
+        << handle_skin_studio_key(a, code)
+    }
+    if a.palette_open {
+        items := filter_palette_actions_for_app(a, &a.palette_query)
+        act_code := step_list_query_key(code, $&a.palette_query, $&a.palette_sel, items.len)
+        if act_code == 1 {
+            a.palette_open = false
+        } else if act_code == 2 && items.len > 0 {
+            sel := fcore.clamp_i(a.palette_sel, 0, items.len - 1)
+            act := items[sel].id + ""
+            a.palette_open = false
+            execute_palette_action_with_fonts(a, &act, fonts)
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.quick_open {
+        items := filter_workspace_files(&a.workspace_files, &a.quick_query)
+        act_code := step_list_query_key(code, $&a.quick_query, $&a.quick_sel, items.len)
+        if act_code == 1 {
+            a.quick_open = false
+        } else if act_code == 2 && items.len > 0 {
+            sel := fcore.clamp_i(a.quick_sel, 0, items.len - 1)
+            fp := items[sel] + ""
+            a.quick_open = false
+            a.open_file(fp, 0, 0, fonts)
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.goto_open {
+        if code == 27 { a.goto_open = false }
+        else if code == 8 || code == 127 {
+            if a.goto_buf.len > 0 { a.goto_buf = a.goto_buf[0 : a.goto_buf.len - 1] }
+        } else if code == 10 || code == 13 {
+            ln := fcore.parse_int_def(&a.goto_buf, 0)
+            pi := a.active_pane_index()
+            if pi >= 0 && ln >= 1 { a.panes[pi].jump_to_line_col(ln, 1, &a.cfg, fonts) }
+            a.goto_open = false
+            a.goto_buf = ""
+        } else if code >= 48 && code <= 57 && a.goto_buf.len < 7 {
+            a.goto_buf = a.goto_buf + fcore.ascii_char(code)
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.find_open {
+        if code == 27 { a.find_open = false }
+        else if code == 9 && a.replace_open { a.find_focus = fcore.sel_i(a.find_focus == 0, 1, 0) }
+        else if code == 8 || code == 127 {
+            if a.find_focus == 1 && a.replace_open {
+                if a.replace_query.len > 0 { a.replace_query = a.replace_query[0 : a.replace_query.len - 1] }
+            } else {
+                if a.find_query.len > 0 { a.find_query = a.find_query[0 : a.find_query.len - 1] }
+                pi := a.active_pane_index()
+                if pi >= 0 { a.panes[pi].refresh_search(&a.find_query, &a.search_opts) }
+            }
+        } else if code == 10 || code == 13 {
+            a.run_find_jump(true)
+            pi := a.active_pane_index()
+            if pi >= 0 { a.panes[pi].ensure_scroll_visible(&a.cfg, fonts) }
+        } else if code >= 32 && code < 127 {
+            s := fcore.ascii_char(code)
+            _ := a.handle_overlay_text(&s)
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    << false
+}
+
+pub fn (a $&ForgeApp) handle_key_down(code int, mods int, fonts &frend.FontContext) bool {
+    has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
+    has_shift := (mods & fcore.MOD_SHIFT) != 0
+
+    studio_focused := a.is_studio_text_focused()
+    if a.palette_open || a.quick_open || a.goto_open || a.find_open || studio_focused {
+        if !(code == 27 && a.prefs_open && !studio_focused) {
+            << a.handle_overlay_key(code, fonts)
+        }
+    }
+    if code == 27 {
+        if a.prefs_open {
+            a.close_studio_drawer()
+            << true
+        }
+        pi := a.active_pane_index()
+        if pi >= 0 && a.panes[pi].doc.cursors.len > 1 {
+            a.panes[pi].doc.collapse_cursors()
+            a.needs_full_redraw = true
+            << true
+        }
+        if plat.platform_is_xuos() {
+            a.request_exit = true
+            << true
+        }
+        << false
+    }
+    if code == fcore.KEY_F3 {
+        a.run_find_jump(!has_shift)
+        << true
+    }
+    if has_cmd {
+        if code == 113 || code == 81 {
+            a.request_exit = true
+            << true
+        }
+        if code == 110 || code == 78 || code == 116 || code == 84 {
+            a.new_xu_file()
+            << true
+        }
+        if code == 115 || code == 83 {
+            a.save_active()
+            << true
+        }
+        if code == 119 || code == 87 {
+            a.close_tab(a.active_pane_index())
+            << true
+        }
+        if code == 44 {
+            a.toggle_studio_tab(1)
+            << true
+        }
+        if (code == 112 || code == 80) && has_shift {
+            a.palette_open = !a.palette_open
+            a.palette_query = ""
+            a.palette_sel = 0
+            a.quick_open = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if code == 112 || code == 80 {
+            a.quick_open = !a.quick_open
+            a.quick_query = ""
+            a.quick_sel = 0
+            a.palette_open = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if (code == 102 || code == 70) && has_shift {
+            a.format_active()
+            << true
+        }
+        if code == 102 || code == 70 {
+            a.find_open = !a.find_open
+            a.replace_open = false
+            a.find_focus = 0
+            a.goto_open = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if code == 104 || code == 72 {
+            a.find_open = true
+            a.replace_open = true
+            a.find_focus = 0
+            a.goto_open = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if code == 103 || code == 71 {
+            a.goto_open = !a.goto_open
+            a.goto_buf = ""
+            a.find_open = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if (code == 98 || code == 66) && has_shift {
+            a.run_tool("check")
+            << true
+        }
+        if code == 98 || code == 66 {
+            a.sidebar_open = !a.sidebar_open
+            a.cfg.show_sidebar = a.sidebar_open
+            a.needs_full_redraw = true
+            << true
+        }
+        if code == 106 || code == 74 {
+            a.out_open = !a.out_open
+            a.needs_full_redraw = true
+            << true
+        }
+        if code == 92 {
+            a.toggle_split()
+            << true
+        }
+        if code == 114 || code == 82 {
+            a.run_tool("run")
+            << true
+        }
+        if code == 61 || code == 43 {
+            a.adjust_font_size(1)
+            << true
+        }
+        if code == 45 {
+            a.adjust_font_size(-1)
+            << true
+        }
+        if code == 48 {
+            a.cfg.font_size = 14
+            a.needs_full_redraw = true
+            << true
+        }
+        if code >= 49 && code <= 57 {
+            idx := code - 49
+            if idx < a.panes.len {
+                a.active_pane = idx
+                a.focused_side = 0
+                a.needs_full_redraw = true
+                << true
+            }
+        }
+    }
+
+    pi := a.active_pane_index()
+    if pi < 0 { << false }
+    a.cursor_phase_on = true
+    a.blink_tick = 0
+    handled := a.panes[pi].handle_key_down(code, mods, &a.cfg, fonts)
+    if handled { a.needs_full_redraw = true }
+    << handled
+}
+
+pub fn (a $&ForgeApp) handle_pointer_down(mx int, my int, mods int, fonts $&frend.FontContext) bool {
+    a.hover_x = mx
+    a.hover_y = my
+    if a.palette_open { << handle_palette_click(a, mx, my, fonts) }
+    if a.quick_open { << handle_quick_open_click(a, mx, my, fonts) }
+    if a.prefs_open {
+        if handle_prefs_click(a, mx, my, fonts) { << true }
+    }
+
+    // Replace All button hit-test
+    if a.find_open && a.replace_open {
+        top_y := a.chrome_top_height() + 8
+        bw := fcore.min_i(FIND_BAR_W, a.width - 28)
+        bx := a.width - bw - 16
+        if fcore.rect_contains(bx + bw - 54, top_y + 41, 45, 25, mx, my) {
+            pi := a.active_pane_index()
+            if pi >= 0 && a.find_query.len > 0 {
+                cnt := fsrch.replace_all_text($&a.panes[pi].doc, &a.find_query, &a.replace_query, &a.search_opts)
+                a.panes[pi].refresh_analysis()
+                a.panes[pi].refresh_search(&a.find_query, &a.search_opts)
+                a.show_toast("Replace All", "Replaced " + str(cnt) + " matches")
+            }
+            << true
+        }
+        if fcore.rect_contains(bx, top_y, bw, FIND_REPL_H, mx, my) {
+            a.find_focus = fcore.sel_i(my >= top_y + 36, 1, 0)
+            a.needs_full_redraw = true
+            << true
+        }
+    }
+
+    // Titlebar traffic lights, Skin Pill, and 10 grouped buttons
+    if plat.platform_has_left_controls() && a.cfg.chrome_style != fcore.CHROME_ZEN && my >= 12 && my <= 32 && mx >= 12 && mx <= 28 {
+        a.request_exit = true
+        << true
+    }
+    if a.cfg.chrome_style != fcore.CHROME_ZEN && my >= 8 && my <= 36 {
+        $pill_x := 0
+        $pill_w := 0
+        _ := toolbar_skin_pill_bounds(fonts, a, $&pill_x, $&pill_w)
+        if pill_w > 0 && my >= 10 && my <= 34 && mx >= pill_x && mx < pill_x + pill_w {
+            a.toggle_studio_tab(0)
+            << true
+        }
+        // Compact titlebar tabs hit-test
+        if a.cfg.chrome_style == fcore.CHROME_COMPACT && my >= 9 && my <= 35 {
+            $left_x := 16
+            if plat.platform_has_left_controls() { left_x = 80 }
+            $tx := left_x + 36
+            clip_x1 := fcore.sel_i(pill_w > 0, pill_x - 14, a.width - 384)
+            for ti in 0:a.panes.len {
+                label := a.panes[ti].doc.title + ""
+                tw := tab_item_width(fonts, &label, true)
+                if tx + tw > clip_x1 - 28 { <- }
+                if mx >= tx && mx < tx + tw {
+                    if mx >= tx + tw - 18 { a.close_tab(ti) }
+                    else {
+                        a.active_pane = ti
+                        a.focused_side = 0
+                    }
+                    a.needs_full_redraw = true
+                    << true
+                }
+                tx += tw + 4
+            }
+            if tx + 24 < clip_x1 && mx >= tx && mx < tx + 24 {
+                a.new_xu_file()
+                << true
+            }
+        }
+        for bi in 0:10 {
+            bx := toolbar_btn_x(a.width, bi)
+            if mx >= bx && mx < bx + 30 {
+                if bi == 0 { a.new_xu_file() }
+                else if bi == 1 { a.format_active() }
+                else if bi == 2 { a.save_active() }
+                else if bi == 3 { a.run_tool("run") }
+                else if bi == 4 {
+                    a.find_open = !a.find_open
+                    a.replace_open = false
+                    a.goto_open = false
+                } else if bi == 5 {
+                    a.toggle_split()
+                } else if bi == 6 {
+                    a.sidebar_open = !a.sidebar_open
+                    a.cfg.show_sidebar = a.sidebar_open
+                } else if bi == 7 {
+                    a.palette_open = !a.palette_open
+                    a.palette_query = ""
+                    a.palette_sel = 0
+                } else if bi == 8 {
+                    a.toggle_studio_tab(0)
+                } else if bi == 9 {
+                    a.toggle_studio_tab(1)
+                }
+                a.needs_full_redraw = true
+                << true
+            }
+        }
+    }
+
+    top_h := a.chrome_top_height()
+    bot_h := a.chrome_bottom_height()
+    sb_w := a.effective_sidebar_w()
+    sb_x := a.sidebar_origin_x()
+    ed_x := a.editor_origin_x()
+    ed_w := a.editor_area_w()
+    sb_top := a.chrome_title_height()
+    statusbar_h := a.statusbar_height()
+    out_h := a.effective_output_h()
+
+    // Tab bar clicks (over editor area only!)
+    if a.is_tabbar_visible() && a.cfg.chrome_style != fcore.CHROME_COMPACT {
+        tb_y := fcore.sel_i(a.cfg.tab_bar_mode == fcore.TABBAR_BOTTOM,
+                            a.height - statusbar_h - fcore.TABBAR_H,
+                            fcore.TITLEBAR_H)
+        if my >= tb_y && my < tb_y + fcore.TABBAR_H && mx >= ed_x && mx < ed_x + ed_w {
+            $tx := ed_x + 8
+            for ti in 0:a.panes.len {
+                label := a.panes[ti].doc.title + ""
+                tw := tab_item_width(fonts, &label, false)
+                if mx >= tx && mx < tx + tw {
+                    if mx >= tx + tw - 20 { a.close_tab(ti) }
+                    else {
+                        a.active_pane = ti
+                        a.focused_side = 0
+                    }
+                    a.needs_full_redraw = true
+                    << true
+                }
+                tx += tw + 4
+            }
+            if mx >= tx && mx < tx + 26 {
+                a.new_xu_file()
+                << true
+            }
+        }
+    }
+
+    // Symmetrical Sidebar resize handle, refresh button & tree rows
+    sb_edge := fcore.sel_i(a.cfg.sidebar_right, sb_x, sb_x + sb_w)
+    if sb_w > 0 && mx >= sb_edge - 4 && mx <= sb_edge + 4 && my >= sb_top && my < a.height - statusbar_h {
+        a.drag_kind = 1
+        << true
+    }
+    if sb_w > 0 && mx >= sb_x && mx < sb_x + sb_w && my >= sb_top && my < a.height - statusbar_h {
+        if my <= sb_top + SIDEBAR_HDR_H {
+            if mx >= sb_x + sb_w - 30 {
+                a.refresh_sidebar()
+                a.reload_skins()
+                a.refresh_effective_theme()
+                a.needs_full_redraw = true
+            }
+            << true
+        }
+        if my >= sb_top + SIDEBAR_LIST_Y {
+            row := a.sidebar_scroll + (my - (sb_top + SIDEBAR_LIST_Y)) / SIDEBAR_ROW_H
+            if row >= 0 && row < a.sidebar_nodes.len {
+                if a.sidebar_nodes[row].is_dir {
+                    a.toggle_sidebar_dir(row)
+                } else {
+                    fp := a.sidebar_nodes[row].path + ""
+                    a.open_file(fp, 0, 0, fonts)
+                }
+                << true
+            }
+        }
+    }
+
+    // Output / Problems panel
+    if out_h > 0 && my >= a.height - bot_h - out_h && mx >= ed_x && mx < ed_x + ed_w {
+        oy := a.height - bot_h - out_h
+        if my <= oy + OUT_HDR_H {
+            if mx >= ed_x + ed_w - 34 { a.out_open = false }
+            else if mx >= ed_x + 90 && mx <= ed_x + 220 { a.out_tab = 1 }
+            else { a.out_tab = 0 }
+            a.needs_full_redraw = true
+            << true
+        }
+        if a.out_tab == 1 {
+            pi := a.active_pane_index()
+            if pi >= 0 {
+                di := (my - (oy + OUT_ROW_Y)) / OUT_ROW_H
+                if di >= 0 && di < a.panes[pi].diags.len {
+                    d := a.panes[pi].diags[di]
+                    a.panes[pi].jump_to_line_col(d.line, d.col, &a.cfg, fonts)
+                    a.needs_full_redraw = true
+                    << true
+                }
+            }
+        }
+        << true
+    }
+
+    // Split divider & Editor panes
+    if a.panes.len > 0 {
+        act_i := fcore.clamp_i(a.active_pane, 0, a.panes.len - 1)
+        if a.split_open {
+            div_x := a.panes[act_i].viewport.x + a.panes[act_i].viewport.w
+            if mx >= div_x - 3 && mx <= div_x + 5 && my >= top_h {
+                a.drag_kind = 2
+                << true
+            }
+            spl_i := fcore.clamp_i(a.split_pane, 0, a.panes.len - 1)
+            if mx >= div_x + 1 {
+                a.focused_side = 1
+                a.needs_full_redraw = true
+                << a.panes[spl_i].handle_pointer_down(mx, my, mods, a.tick_count, &a.cfg, fonts)
+            }
+            a.focused_side = 0
+        }
+        a.needs_full_redraw = true
+        << a.panes[act_i].handle_pointer_down(mx, my, mods, a.tick_count, &a.cfg, fonts)
+    }
+    << false
+}
+
+pub fn (a $&ForgeApp) handle_pointer_move(mx int, my int, fonts &frend.FontContext) bool {
+    a.hover_x = mx
+    a.hover_y = my
+    if a.prefs_open && a.skin_drag_target >= 0 {
+        << handle_skin_studio_move(a, mx)
+    }
+    if a.drag_kind == 1 {
+        work_w := fcore.max_i(320, a.width - a.effective_studio_dock_w())
+        if a.cfg.sidebar_right {
+            a.sidebar_w = fcore.clamp_i(work_w - mx, 160, fcore.max_i(160, work_w / 2))
+        } else {
+            a.sidebar_w = fcore.clamp_i(mx, 160, fcore.max_i(160, work_w / 2))
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.drag_kind == 2 {
+        ed_x := a.editor_origin_x()
+        $ed_w := a.editor_area_w()
+        if ed_w <= 0 { ed_w = 200 }
+        rel := fcore.clamp_i(mx - ed_x, 120, ed_w - 120)
+        a.split_ratio_permille = (rel * 1000) / ed_w
+        a.needs_full_redraw = true
+        << true
+    }
+    pi := a.active_pane_index()
+    if pi >= 0 && a.panes[pi].handle_pointer_move(mx, my, &a.cfg, fonts) {
+        a.needs_full_redraw = true
+        << true
+    }
+    if my <= fcore.TITLEBAR_H + fcore.TABBAR_H {
+        a.needs_full_redraw = true
+        << true
+    }
+    << false
+}
+
+pub fn (a $&ForgeApp) handle_pointer_up() {
+    a.drag_kind = 0
+    a.skin_drag_target = -1
+    for i in 0:a.panes.len { a.panes[i].handle_pointer_up() }
+}
+
+pub fn (a $&ForgeApp) handle_wheel(mx int, my int, delta_y int) bool {
+    if delta_y == 0 { << false }
+    if a.prefs_open && a.prefs_tab == 0 {
+        $px := 0
+        $py := 0
+        $pw := 0
+        $ph := 0
+        prefs_panel_bounds_for_app(a, $&px, $&py, $&pw, $&ph)
+        if fcore.rect_contains(px, py, pw, ph, mx, my) {
+            << handle_skin_studio_wheel(a, delta_y)
+        }
+    }
+    sb_w := a.effective_sidebar_w()
+    sb_x := a.sidebar_origin_x()
+    if sb_w > 0 && mx >= sb_x && mx < sb_x + sb_w {
+        a.sidebar_scroll = fcore.clamp_i(a.sidebar_scroll - delta_y * 2, 0, fcore.max_i(0, a.sidebar_nodes.len - 1))
+        a.needs_full_redraw = true
+        << true
+    }
+    pi := a.active_pane_index()
+    if pi >= 0 && a.panes[pi].handle_wheel(delta_y) {
+        a.needs_full_redraw = true
+        << true
+    }
+    << false
+}
+
+pub fn (a &ForgeApp) hover_cursor_shape(mx int, my int) int {
+    sb_w := a.effective_sidebar_w()
+    sb_x := a.sidebar_origin_x()
+    ed_x := a.editor_origin_x()
+    ed_w := a.editor_area_w()
+    top_h := a.chrome_top_height()
+    bot_h := a.chrome_bottom_height()
+    sb_top := a.chrome_title_height()
+    statusbar_h := fcore.sel_i(a.cfg.show_statusbar && a.cfg.chrome_style != fcore.CHROME_ZEN, fcore.STATUSBAR_H, 0)
+    sb_edge := fcore.sel_i(a.cfg.sidebar_right, sb_x, sb_x + sb_w)
+    if sb_w > 0 && mx >= sb_edge - 4 && mx <= sb_edge + 4 && my >= sb_top && my < a.height - statusbar_h {
+        << fcore.CUR_EW_RESIZE
+    }
+    if a.split_open && a.panes.len > 0 {
+        act_i := fcore.clamp_i(a.active_pane, 0, a.panes.len - 1)
+        div_x := a.panes[act_i].viewport.x + a.panes[act_i].viewport.w
+        if mx >= div_x - 3 && mx <= div_x + 5 && my >= top_h { << fcore.CUR_EW_RESIZE }
+    }
+    if my >= top_h && my < a.height - bot_h - a.effective_output_h() && mx >= ed_x && mx < ed_x + ed_w {
+        << fcore.CUR_TEXT
+    }
+    << fcore.CUR_ARROW
+}

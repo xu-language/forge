@@ -1,0 +1,514 @@
+@forge/app
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+fsyn #forge/syntax
+frend #forge/render
+
+pub struct PaletteAction {
+    pub id string
+    pub label string
+    pub hint string
+}
+
+pub fn palette_all_actions() []PaletteAction {
+    << [
+        PaletteAction{id: "new_file", label: "New .xu Source File", hint: "Cmd+N"},
+        PaletteAction{id: "save", label: "Save Active File", hint: "Cmd+S"},
+        PaletteAction{id: "close_tab", label: "Close Active Tab", hint: "Cmd+W"},
+        PaletteAction{id: "format", label: "Format Document Indentation", hint: "Cmd+Shift+F"},
+        PaletteAction{id: "check", label: "Check Active File (xu check)", hint: "Cmd+Shift+B"},
+        PaletteAction{id: "run", label: "Run Active File (xu run)", hint: "Cmd+R"},
+        PaletteAction{id: "build", label: "Build Active File (xu build)", hint: "Build"},
+        PaletteAction{id: "find", label: "Find in File", hint: "Cmd+F"},
+        PaletteAction{id: "replace", label: "Find & Replace in File", hint: "Cmd+H"},
+        PaletteAction{id: "goto_line", label: "Go to Line...", hint: "Cmd+G"},
+        PaletteAction{id: "quick_open", label: "Quick Open File in Workspace", hint: "Cmd+P"},
+        PaletteAction{id: "open_skin_studio", label: "Open Skin Studio (Customize Skins & Colors)", hint: "Skin"},
+        PaletteAction{id: "save_custom_skin", label: "Save Current Style as Custom Skin", hint: "Skin"},
+        PaletteAction{id: "edit_skin_source", label: "Edit Active Skin Source (.skin.xun)", hint: "Skin"},
+        PaletteAction{id: "reload_skins", label: "Reload Custom Skins from Disk", hint: "Skin"},
+        PaletteAction{id: "skin:harmonize", label: "Skin: Auto-Harmonize Palette from Accent", hint: "Skin"},
+        PaletteAction{id: "skin:invert", label: "Skin: Invert Dark / Light Mode", hint: "Skin"},
+        PaletteAction{id: "skin:toggle_lock", label: "Skin: Toggle Lock Geometry (Mix & Match)", hint: "Skin"},
+        PaletteAction{id: "skin:toggle_dock", label: "Skin Studio: Toggle Docked / Floating", hint: "Layout"},
+        PaletteAction{id: "sidebar:toggle_side", label: "Layout: Move Sidebar Left / Right", hint: "Layout"},
+        PaletteAction{id: "bg:solid", label: "Backdrop: Solid Canvas", hint: "Surface"},
+        PaletteAction{id: "bg:gradient", label: "Backdrop: Ambient Vertical Gradient", hint: "Surface"},
+        PaletteAction{id: "bg:dots", label: "Backdrop: Subtle Dot Matrix", hint: "Surface"},
+        PaletteAction{id: "bg:grid", label: "Backdrop: Blueprint Grid", hint: "Surface"},
+        PaletteAction{id: "gutter:normal", label: "Gutter Style: Normal", hint: "Surface"},
+        PaletteAction{id: "gutter:minimal", label: "Gutter Style: Minimal (No Divider)", hint: "Surface"},
+        PaletteAction{id: "gutter:accent", label: "Gutter Style: Accent Tinted", hint: "Surface"},
+        PaletteAction{id: "scrollbar:pill", label: "Scrollbar: Rounded Pill", hint: "Surface"},
+        PaletteAction{id: "scrollbar:thin", label: "Scrollbar: Thin Hairline", hint: "Surface"},
+        PaletteAction{id: "scrollbar:classic", label: "Scrollbar: Classic Track", hint: "Surface"},
+        PaletteAction{id: "scrollbar:hidden", label: "Scrollbar: Hidden", hint: "Surface"},
+        PaletteAction{id: "open_prefs", label: "Open Editor Settings", hint: "Cmd+,"},
+        PaletteAction{id: "toggle_sidebar", label: "Toggle File Explorer Sidebar", hint: "Cmd+B"},
+        PaletteAction{id: "toggle_output", label: "Toggle Output / Problems Panel", hint: "Cmd+J"},
+        PaletteAction{id: "toggle_split", label: "Toggle Split Editor View", hint: "Cmd+\\"},
+        PaletteAction{id: "toggle_minimap", label: "Toggle Code Minimap", hint: "View"},
+        PaletteAction{id: "toggle_relnum", label: "Toggle Relative Line Numbers", hint: "View"},
+        PaletteAction{id: "toggle_guides", label: "Toggle Indent Guides", hint: "View"},
+        PaletteAction{id: "toggle_pairs", label: "Toggle Auto-Close Brackets/Quotes", hint: "Edit"},
+        PaletteAction{id: "chrome:full", label: "Chrome Layout: Full Title + Tab Bar", hint: "View"},
+        PaletteAction{id: "chrome:compact", label: "Chrome Layout: Compact Unified Bar", hint: "View"},
+        PaletteAction{id: "chrome:zen", label: "Chrome Layout: Zen Focus Mode", hint: "View"},
+        PaletteAction{id: "tabstyle:lifted", label: "Tab Style: Lifted (Seamless)", hint: "Skin"},
+        PaletteAction{id: "tabstyle:pill", label: "Tab Style: Pill (Rounded)", hint: "Skin"},
+        PaletteAction{id: "tabstyle:underline", label: "Tab Style: Underline (Minimal)", hint: "Skin"},
+        PaletteAction{id: "tabstyle:flat", label: "Tab Style: Flat (Architectural)", hint: "Skin"},
+        PaletteAction{id: "profile:default", label: "Apply Profile: Default", hint: "Profile"},
+        PaletteAction{id: "profile:coding", label: "Apply Profile: Coding", hint: "Profile"},
+        PaletteAction{id: "profile:writing", label: "Apply Profile: Writing", hint: "Profile"},
+        PaletteAction{id: "profile:presentation", label: "Apply Profile: Presentation", hint: "Profile"},
+        PaletteAction{id: "theme:obsidian-dark", label: "Skin: Obsidian Dark", hint: "Skin"},
+        PaletteAction{id: "theme:paper-light", label: "Skin: Paper Light", hint: "Skin"},
+        PaletteAction{id: "theme:midnight-jade", label: "Skin: Midnight Jade", hint: "Skin"},
+        PaletteAction{id: "theme:warm-parchment", label: "Skin: Warm Parchment", hint: "Skin"},
+        PaletteAction{id: "theme:tokyo-night", label: "Skin: Tokyo Night", hint: "Skin"},
+        PaletteAction{id: "theme:catppuccin-mocha", label: "Skin: Catppuccin Mocha", hint: "Skin"},
+        PaletteAction{id: "theme:dracula", label: "Skin: Dracula", hint: "Skin"},
+        PaletteAction{id: "theme:nord", label: "Skin: Nord", hint: "Skin"},
+        PaletteAction{id: "theme:solarized-dark", label: "Skin: Solarized Dark", hint: "Skin"},
+        PaletteAction{id: "theme:gruvbox-dark", label: "Skin: Gruvbox Dark", hint: "Skin"},
+        PaletteAction{id: "lang:xu", label: "Language: Xu", hint: "Syntax"},
+        PaletteAction{id: "lang:xun", label: "Language: XUN", hint: "Syntax"},
+        PaletteAction{id: "lang:c", label: "Language: C", hint: "Syntax"},
+        PaletteAction{id: "lang:cpp", label: "Language: C++", hint: "Syntax"},
+        PaletteAction{id: "lang:rust", label: "Language: Rust", hint: "Syntax"},
+        PaletteAction{id: "lang:go", label: "Language: Go", hint: "Syntax"},
+        PaletteAction{id: "lang:zig", label: "Language: Zig", hint: "Syntax"},
+        PaletteAction{id: "lang:python", label: "Language: Python", hint: "Syntax"},
+        PaletteAction{id: "lang:js", label: "Language: JavaScript", hint: "Syntax"},
+        PaletteAction{id: "lang:ts", label: "Language: TypeScript", hint: "Syntax"},
+        PaletteAction{id: "lang:java", label: "Language: Java", hint: "Syntax"},
+        PaletteAction{id: "lang:kotlin", label: "Language: Kotlin", hint: "Syntax"},
+        PaletteAction{id: "lang:csharp", label: "Language: C#", hint: "Syntax"},
+        PaletteAction{id: "lang:swift", label: "Language: Swift", hint: "Syntax"},
+        PaletteAction{id: "lang:html", label: "Language: HTML / XML", hint: "Syntax"},
+        PaletteAction{id: "lang:css", label: "Language: CSS / SCSS", hint: "Syntax"},
+        PaletteAction{id: "lang:sql", label: "Language: SQL", hint: "Syntax"},
+        PaletteAction{id: "lang:json", label: "Language: JSON / JSONC", hint: "Syntax"},
+        PaletteAction{id: "lang:yaml", label: "Language: YAML", hint: "Syntax"},
+        PaletteAction{id: "lang:toml", label: "Language: TOML / INI", hint: "Syntax"},
+        PaletteAction{id: "lang:markdown", label: "Language: Markdown (Fenced Highlight)", hint: "Syntax"},
+        PaletteAction{id: "lang:shell", label: "Language: Shell (sh/bash/zsh)", hint: "Syntax"},
+        PaletteAction{id: "lang:makefile", label: "Language: Makefile / CMake", hint: "Syntax"},
+        PaletteAction{id: "lang:lua", label: "Language: Lua", hint: "Syntax"},
+        PaletteAction{id: "lang:ruby", label: "Language: Ruby", hint: "Syntax"},
+        PaletteAction{id: "lang:php", label: "Language: PHP", hint: "Syntax"},
+        PaletteAction{id: "lang:dockerfile", label: "Language: Dockerfile", hint: "Syntax"},
+        PaletteAction{id: "lang:diff", label: "Language: Diff / Patch", hint: "Syntax"},
+        PaletteAction{id: "lang:asm", label: "Language: Assembly (x64/ARM64)", hint: "Syntax"},
+        PaletteAction{id: "lang:glsl", label: "Language: GLSL / WGSL / Metal", hint: "Syntax"},
+        PaletteAction{id: "lang:plain", label: "Language: Plain Text", hint: "Syntax"},
+        PaletteAction{id: "reset_ui", label: "Reset All Custom UI Overrides", hint: "Reset"}
+    ]
+}
+
+fn fuzzy_subseq_match(query_low &string, hay_low &string) bool {
+    if query_low.len == 0 { << true }
+    if fcore.index_of(hay_low, *query_low + "", 0) >= 0 { << true }
+    $qi := 0
+    $hi := 0
+    while qi < query_low.len && hi < hay_low.len {
+        qc := (*query_low)[qi] & 255
+        if qc == 32 {
+            qi += 1
+            ->
+        }
+        if ((*hay_low)[hi] & 255) == qc { qi += 1 }
+        hi += 1
+    }
+    while qi < query_low.len && ((*query_low)[qi] & 255) == 32 { qi += 1 }
+    << qi == query_low.len
+}
+
+fn filter_actions_list(all &[]PaletteAction, query &string) []PaletteAction {
+    if query.len == 0 {
+        $cp := []PaletteAction{}
+        for i in 0:all.len {
+            cp.push(PaletteAction{id: all[i].id + "", label: all[i].label + "", hint: all[i].hint + ""})
+        }
+        << cp
+    }
+    qlow := fcore.to_lower_ascii(query)
+    $exact := []PaletteAction{}
+    $subseq := []PaletteAction{}
+    for i in 0:all.len {
+        combined := all[i].label + " " + all[i].id + " " + all[i].hint
+        clow := fcore.to_lower_ascii(&combined)
+        if fcore.index_of(&clow, qlow + "", 0) >= 0 {
+            exact.push(PaletteAction{id: all[i].id + "", label: all[i].label + "", hint: all[i].hint + ""})
+        } else if fuzzy_subseq_match(&qlow, &clow) {
+            subseq.push(PaletteAction{id: all[i].id + "", label: all[i].label + "", hint: all[i].hint + ""})
+        }
+    }
+    for i in 0:subseq.len { exact.push(subseq[i]) }
+    << exact
+}
+
+pub fn filter_palette_actions(query &string) []PaletteAction {
+    all := palette_all_actions()
+    << filter_actions_list(&all, query)
+}
+
+pub fn filter_palette_actions_for_app(app &ForgeApp, query &string) []PaletteAction {
+    $all := palette_all_actions()
+    for i in 0:app.skins.len {
+        sk := &app.skins[i]
+        if sk.is_custom {
+            all.push(PaletteAction{
+                id: "theme:" + sk.name,
+                label: "Skin: " + sk.label,
+                hint: "Custom"
+            })
+        }
+    }
+    << filter_actions_list(&all, query)
+}
+
+pub fn filter_workspace_files(files &[]string, query &string) []string {
+    if query.len == 0 {
+        $cap_list := []string{}
+        lim := fcore.min_i(files.len, 60)
+        for i in 0:lim { cap_list.push(files[i] + "") }
+        << cap_list
+    }
+    qlow := fcore.to_lower_ascii(query)
+    $exact := []string{}
+    $subseq := []string{}
+    for i in 0:files.len {
+        fp := files[i]
+        base := fcore.path_basename(&fp)
+        blow := fcore.to_lower_ascii(&base)
+        plow := fcore.to_lower_ascii(&fp)
+        if fcore.index_of(&blow, qlow + "", 0) >= 0 || fcore.index_of(&plow, qlow + "", 0) >= 0 {
+            exact.push(fp + "")
+        } else if fuzzy_subseq_match(&qlow, &blow) {
+            subseq.push(fp + "")
+        }
+    }
+    for i in 0:subseq.len { exact.push(subseq[i]) }
+    << exact
+}
+
+pub fn execute_palette_action(a $&ForgeApp, act_id &string) {
+    if *act_id == "new_file" { a.new_xu_file() }
+    else if *act_id == "save" { a.save_active() }
+    else if *act_id == "close_tab" { a.close_tab(a.active_pane_index()) }
+    else if *act_id == "format" { a.format_active() }
+    else if *act_id == "check" { a.run_tool("check") }
+    else if *act_id == "run" { a.run_tool("run") }
+    else if *act_id == "build" { a.run_tool("build") }
+    else if *act_id == "find" {
+        a.find_open = true
+        a.replace_open = false
+        a.find_focus = 0
+        a.goto_open = false
+    } else if *act_id == "replace" {
+        a.find_open = true
+        a.replace_open = true
+        a.find_focus = 0
+        a.goto_open = false
+    } else if *act_id == "goto_line" {
+        a.goto_open = true
+        a.goto_buf = ""
+        a.find_open = false
+    } else if *act_id == "quick_open" {
+        a.quick_open = true
+        a.quick_query = ""
+        a.quick_sel = 0
+        a.palette_open = false
+    } else if *act_id == "open_skin_studio" {
+        a.prefs_open = true
+        a.prefs_tab = 0
+    } else if *act_id == "save_custom_skin" {
+        _ := a.save_current_as_custom_skin()
+    } else if *act_id == "reload_skins" {
+        a.reload_skins()
+        a.refresh_effective_theme()
+        a.show_toast(fi18n.tr(a.locale, "forge.skin_reload"), str(a.skins.len) + " skins")
+    } else if *act_id == "skin:harmonize" {
+        a.harmonize_from_accent()
+    } else if *act_id == "skin:invert" {
+        a.invert_active_skin()
+    } else if *act_id == "skin:toggle_lock" {
+        a.cfg.lock_skin_geometry = !a.cfg.lock_skin_geometry
+    } else if *act_id == "skin:toggle_dock" {
+        a.cfg.studio_docked = !a.cfg.studio_docked
+    } else if *act_id == "sidebar:toggle_side" {
+        a.cfg.sidebar_right = !a.cfg.sidebar_right
+    } else if fcore.starts_with(act_id, "bg:") {
+        v := (*act_id)[3 : act_id.len]
+        a.cfg.skin_ov.bg_style = fcore.parse_bg_style(&v)
+        a.refresh_effective_theme()
+    } else if fcore.starts_with(act_id, "gutter:") {
+        v := (*act_id)[7 : act_id.len]
+        a.cfg.skin_ov.gutter_style = fcore.parse_gutter_style(&v)
+        a.refresh_effective_theme()
+    } else if fcore.starts_with(act_id, "scrollbar:") {
+        v := (*act_id)[10 : act_id.len]
+        a.cfg.skin_ov.scrollbar_style = fcore.parse_scrollbar_style(&v)
+        a.refresh_effective_theme()
+    } else if *act_id == "open_prefs" {
+        a.prefs_open = true
+        a.prefs_tab = 1
+    } else if *act_id == "toggle_sidebar" {
+        a.sidebar_open = !a.sidebar_open
+        a.cfg.show_sidebar = a.sidebar_open
+    } else if *act_id == "toggle_output" {
+        a.out_open = !a.out_open
+    } else if *act_id == "toggle_split" {
+        a.toggle_split()
+    } else if *act_id == "toggle_minimap" {
+        a.cfg.show_minimap = !a.cfg.show_minimap
+    } else if *act_id == "toggle_relnum" {
+        a.cfg.relative_line_numbers = !a.cfg.relative_line_numbers
+    } else if *act_id == "toggle_guides" {
+        a.cfg.show_indent_guides = !a.cfg.show_indent_guides
+    } else if *act_id == "toggle_pairs" {
+        a.cfg.auto_close_pairs = !a.cfg.auto_close_pairs
+    } else if *act_id == "reset_ui" {
+        a.reset_custom_ui_overrides()
+    } else if fcore.starts_with(act_id, "theme:") {
+        _ := a.apply_skin_by_id_or_path((*act_id)[6 : act_id.len])
+    } else if fcore.starts_with(act_id, "lang:") {
+        ln_s := (*act_id)[5 : act_id.len]
+        lid := fsyn.parse_language_name(&ln_s)
+        pi := a.active_pane_index()
+        if pi >= 0 {
+            a.panes[pi].set_language(lid)
+            a.show_toast("Language", fsyn.language_name(lid))
+        }
+    } else if fcore.starts_with(act_id, "tabstyle:") {
+        ts := (*act_id)[9 : act_id.len]
+        a.cfg.skin_ov.tab_style = fcore.parse_tab_style(&ts)
+        a.refresh_effective_theme()
+    } else if fcore.starts_with(act_id, "profile:") {
+        _ := a.apply_profile((*act_id)[8 : act_id.len])
+    } else if fcore.starts_with(act_id, "chrome:") {
+        v := (*act_id)[7 : act_id.len]
+        a.cfg.chrome_style = fcore.parse_chrome_style(&v)
+        a.sidebar_open = a.cfg.show_sidebar && a.cfg.chrome_style != fcore.CHROME_ZEN
+    }
+    a.needs_full_redraw = true
+}
+
+pub fn execute_palette_action_with_fonts(a $&ForgeApp, act_id &string, fonts &frend.FontContext) {
+    if *act_id == "edit_skin_source" {
+        a.open_active_skin_source(fonts)
+        a.needs_full_redraw = true
+        <<
+    }
+    execute_palette_action(a, act_id)
+}
+
+pub fn modal_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    pw := fcore.min_i(560, win_w - 40)
+    ph := fcore.min_i(380, win_h - 80)
+    *out_w = pw
+    *out_h = ph
+    *out_x = (win_w - pw) / 2
+    *out_y = fcore.max_i(24, fcore.TITLEBAR_H + 18)
+}
+
+fn modal_list_window(ph int, total int, sel int, out_start $&int, out_end $&int, out_sel $&int) {
+    max_vis := fcore.max_i(1, (ph - (MODAL_ROW_Y + 10)) / MODAL_ROW_H)
+    clamped := fcore.clamp_i(sel, 0, fcore.max_i(0, total - 1))
+    $start := 0
+    if clamped >= max_vis { start = clamped - max_vis + 1 }
+    *out_sel = clamped
+    *out_start = start
+    *out_end = fcore.min_i(total, start + max_vis)
+}
+
+fn render_modal_shell(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    app &ForgeApp,
+    title string,
+    query &string,
+    placeholder string,
+    prefix string,
+    out_px $&int,
+    out_py $&int,
+    out_pw $&int,
+    out_ph $&int
+) {
+    modal_bounds(app.width, app.height, out_px, out_py, out_pw, out_ph)
+    px := *out_px
+    py := *out_py
+    pw := *out_pw
+    ph := *out_ph
+    th := &app.theme
+    bdr := fcore.effective_border_rgb(th)
+    cr := fcore.clamp_i(th.corner_radius, 4, 12)
+    ir := fcore.clamp_i(th.corner_radius, 3, 7)
+
+    raster.fill_soft_shadow(px, py, pw, ph, cr, 14, fcore.sel_i(th.is_dark, 118, 56))
+    raster.fill_rounded_rect(px, py, pw, ph, cr, th.elevated_bg)
+    raster.draw_rounded_border(px, py, pw, ph, cr, bdr)
+
+    raster.fill_rounded_top_rect(px + 1, py + 1, pw - 2, 32, fcore.max_i(2, cr - 1), th.surface_bg)
+    raster.fill_rect(px + 1, py + 33, pw - 2, 1, bdr)
+    _ := fonts.draw_ui_text(raster, px + 14, py + 8, 12.0, th.fg_rgb, 255, true, &title, px + 8, py + 2, px + pw - 12, py + 31)
+
+    ib_y := py + 40
+    raster.fill_rounded_rect(px + 12, ib_y, pw - 24, 32, ir, th.canvas_bg)
+    raster.draw_rounded_border(px + 12, ib_y, pw - 24, 32, ir, fcore.blend_rgb(th.accent_rgb, bdr, 150))
+    $qdisp := *query + ""
+    qcol := fcore.sel_i(qdisp.len > 0, th.fg_rgb, th.muted_rgb)
+    if qdisp.len == 0 { qdisp = placeholder }
+    else if prefix.len > 0 { qdisp = prefix + qdisp }
+    _ := fonts.draw_ui_text(raster, px + 22, ib_y + 8, 12.0, qcol, 255, false, &qdisp, px + 16, ib_y + 2, px + pw - 18, ib_y + 30)
+}
+
+pub fn render_command_palette(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    render_modal_shell(
+        raster, fonts, app,
+        fi18n.tr(app.locale, "forge.palette_title"),
+        &app.palette_query,
+        fi18n.tr(app.locale, "forge.palette_hint"),
+        "> ",
+        $&px, $&py, $&pw, $&ph
+    )
+    th := &app.theme
+    ir := fcore.clamp_i(th.corner_radius, 3, 7)
+    items := filter_palette_actions_for_app(app, &app.palette_query)
+    $start := 0
+    $end := 0
+    $sel := 0
+    modal_list_window(ph, items.len, app.palette_sel, $&start, $&end, $&sel)
+    $row_i := 0
+    for idx in start:end {
+        ry := py + MODAL_ROW_Y + row_i * MODAL_ROW_H
+        is_sel := idx == sel
+        if is_sel {
+            raster.fill_rounded_rect(px + 12, ry, pw - 24, MODAL_ROW_H - 2, ir, fcore.blend_rgb(th.accent_rgb, th.elevated_bg, 48))
+        }
+        lbl := items[idx].label
+        hint := items[idx].hint
+        _ := fonts.draw_ui_text(raster, px + 22, ry + 5, 12.0, th.fg_rgb, fcore.sel_i(is_sel, 255, 225), is_sel, &lbl, px + 18, ry + 1, px + pw - 132, ry + 25)
+        hw := fonts.ui_text_width(11.0, &hint)
+        _ := fonts.draw_ui_text(raster, px + pw - 22 - hw, ry + 6, 11.0, fcore.sel_i(is_sel, th.accent_rgb, th.muted_rgb), 235, is_sel, &hint, px + pw - 132, ry + 1, px + pw - 16, ry + 25)
+        row_i += 1
+    }
+}
+
+pub fn render_quick_open(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    render_modal_shell(
+        raster, fonts, app,
+        fi18n.tr(app.locale, "forge.quick_title"),
+        &app.quick_query,
+        fi18n.tr(app.locale, "forge.quick_hint"),
+        "",
+        $&px, $&py, $&pw, $&ph
+    )
+    th := &app.theme
+    ir := fcore.clamp_i(th.corner_radius, 3, 7)
+    items := filter_workspace_files(&app.workspace_files, &app.quick_query)
+    $start := 0
+    $end := 0
+    $sel := 0
+    modal_list_window(ph, items.len, app.quick_sel, $&start, $&end, $&sel)
+    $row_i := 0
+    for idx in start:end {
+        ry := py + MODAL_ROW_Y + row_i * MODAL_ROW_H
+        is_sel := idx == sel
+        if is_sel {
+            raster.fill_rounded_rect(px + 12, ry, pw - 24, MODAL_ROW_H - 2, ir, fcore.blend_rgb(th.accent_rgb, th.elevated_bg, 48))
+        }
+        fp := items[idx]
+        base := fcore.path_basename(&fp)
+        ltag := fsyn.language_name(fsyn.detect_language(&fp))
+        raster.fill_circle(px + 22, ry + 13, 3, file_indicator_color(&fp, th))
+        _ := fonts.draw_ui_text(raster, px + 32, ry + 5, 12.0, th.fg_rgb, fcore.sel_i(is_sel, 255, 230), is_sel, &base, px + 28, ry + 1, px + pw - 120, ry + 25)
+        lw := fonts.ui_text_width(11.0, &ltag)
+        _ := fonts.draw_ui_text(raster, px + pw - 22 - lw, ry + 6, 11.0, th.muted_rgb, 220, false, &ltag, px + pw - 120, ry + 1, px + pw - 16, ry + 25)
+        row_i += 1
+    }
+}
+
+pub fn render_toast_banner(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
+    if app.toast_ticks <= 0 || app.toast_body.len == 0 { << }
+    tw := fcore.min_i(340, app.width - 32)
+    th_h := 50
+    tx := app.width - tw - 16
+    ty := app.chrome_top_height() + 12
+    th := &app.theme
+    bdr := fcore.effective_border_rgb(th)
+    cr := fcore.clamp_i(th.corner_radius, 4, 10)
+    raster.fill_soft_shadow(tx, ty, tw, th_h, cr, 10, fcore.sel_i(th.is_dark, 100, 48))
+    raster.fill_rounded_rect(tx, ty, tw, th_h, cr, th.elevated_bg)
+    raster.draw_rounded_border(tx, ty, tw, th_h, cr, bdr)
+    raster.fill_circle(tx + 16, ty + 25, 5, th.accent_rgb)
+    _ := fonts.draw_ui_text(raster, tx + 28, ty + 8, 11.5, th.fg_rgb, 255, true, &app.toast_title, tx + 26, ty + 2, tx + tw - 10, ty + 24)
+    _ := fonts.draw_ui_text(raster, tx + 28, ty + 26, 11.0, th.muted_rgb, 240, false, &app.toast_body, tx + 26, ty + 22, tx + tw - 10, ty + th_h - 2)
+}
+
+fn modal_hit_row(app &ForgeApp, mx int, my int, total int, sel int, out_outside $&bool) int {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    modal_bounds(app.width, app.height, $&px, $&py, $&pw, $&ph)
+    if !fcore.rect_contains(px, py, pw, ph, mx, my) {
+        *out_outside = true
+        << -1
+    }
+    *out_outside = false
+    if my < py + MODAL_ROW_Y { << -1 }
+    $start := 0
+    $end := 0
+    $clamped := 0
+    modal_list_window(ph, total, sel, $&start, $&end, $&clamped)
+    hit_idx := start + (my - (py + MODAL_ROW_Y)) / MODAL_ROW_H
+    if hit_idx >= 0 && hit_idx < total { << hit_idx }
+    << -1
+}
+
+pub fn handle_palette_click(app $&ForgeApp, mx int, my int, fonts &frend.FontContext) bool {
+    items := filter_palette_actions_for_app(app, &app.palette_query)
+    $outside := false
+    hit_idx := modal_hit_row(app, mx, my, items.len, app.palette_sel, $&outside)
+    if outside {
+        app.palette_open = false
+        app.needs_full_redraw = true
+        << true
+    }
+    if hit_idx >= 0 {
+        act_id := items[hit_idx].id + ""
+        app.palette_open = false
+        execute_palette_action_with_fonts(app, &act_id, fonts)
+    }
+    << true
+}
+
+pub fn handle_quick_open_click(app $&ForgeApp, mx int, my int, fonts &frend.FontContext) bool {
+    items := filter_workspace_files(&app.workspace_files, &app.quick_query)
+    $outside := false
+    hit_idx := modal_hit_row(app, mx, my, items.len, app.quick_sel, $&outside)
+    if outside {
+        app.quick_open = false
+        app.needs_full_redraw = true
+        << true
+    }
+    if hit_idx >= 0 {
+        fp := items[hit_idx] + ""
+        app.quick_open = false
+        app.open_file(fp, 0, 0, fonts)
+    }
+    << true
+}

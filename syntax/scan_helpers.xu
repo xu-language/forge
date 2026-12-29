@@ -1,0 +1,104 @@
+@forge/syntax
+
+fcore #forge/core
+
+fn skip_ws(line &string, i int) int {
+    $k := i
+    n := line.len
+    while k < n && (((*line)[k] & 255) == 32 || ((*line)[k] & 255) == 9) {
+        k += 1
+    }
+    << k
+}
+
+fn emit_span(out $&[]TokenSpan, s0 int, s1 int, kind int, bold bool) {
+    out.push(TokenSpan{start: s0, end: s1, kind: kind, bold: bold})
+}
+
+fn scan_delim_cont(line &string, close_delim string, state $&int, out $&[]TokenSpan) int {
+    dlen := close_delim.len
+    end_c := fcore.index_of(line, close_delim, 0)
+    if end_c < 0 {
+        emit_span(out, 0, line.len, TOK_CMT, false)
+        << line.len
+    }
+    end_pos := end_c + dlen
+    emit_span(out, 0, end_pos, TOK_CMT, false)
+    *state = LEX_NORMAL
+    << end_pos
+}
+
+fn scan_delim_open(line &string, i int, open_len int, close_delim string, open_state int, state $&int, out $&[]TokenSpan) int {
+    dlen := close_delim.len
+    end_c := fcore.index_of(line, close_delim, i + open_len)
+    if end_c < 0 {
+        emit_span(out, i, line.len, TOK_CMT, false)
+        *state = open_state
+        << line.len
+    }
+    end_pos := end_c + dlen
+    emit_span(out, i, end_pos, TOK_CMT, false)
+    << end_pos
+}
+
+fn scan_until_quote(line &string, start int, quote int, allow_escape bool, out_closed $&bool) int {
+    $k := start
+    n := line.len
+    *out_closed = false
+    while k < n {
+        sc := (*line)[k] & 255
+        if allow_escape && sc == 92 && k + 1 < n {
+            k += 2
+            ->
+        }
+        k += 1
+        if sc == quote {
+            *out_closed = true
+            <-
+        }
+    }
+    << k
+}
+
+fn scan_quoted_str(line &string, i int, quote int, allow_escape bool) int {
+    $closed := false
+    << scan_until_quote(line, i + 1, quote, allow_escape, $&closed)
+}
+
+fn scan_ident(line &string, i int, allow_dash bool) int {
+    $k := i + 1
+    n := line.len
+    while k < n {
+        c := (*line)[k] & 255
+        if fcore.is_ident_cont(c) || (allow_dash && c == 45) {
+            k += 1
+        } else {
+            <-
+        }
+    }
+    << k
+}
+
+fn scan_number_end(line &string, i int, allow_hex_suffix bool) int {
+    $k := i + 1
+    n := line.len
+    while k < n {
+        nc := (*line)[k] & 255
+        is_basic := (nc >= 48 && nc <= 57) || nc == 46
+        if is_basic {
+            k += 1
+        } else if allow_hex_suffix &&
+                  ((nc >= 65 && nc <= 70) || (nc >= 97 && nc <= 102) ||
+                   nc == 120 || nc == 88 || nc == 98 || nc == 111 || nc == 95 ||
+                   nc == 117 || nc == 105 || nc == 108 || nc == 76 || nc == 102 || nc == 70) {
+            k += 1
+        } else {
+            <-
+        }
+    }
+    << k
+}
+
+fn is_upper_ident(tok &string) bool {
+    << tok.len >= 2 && ((*tok)[0] & 255) >= 65 && ((*tok)[0] & 255) <= 90
+}

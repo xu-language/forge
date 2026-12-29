@@ -1,0 +1,48 @@
+# Forge Custom Skin — Cyber Amber (Molten Hearth Charcoal)
+# Edit any token below and press Cmd+S inside Forge for live hot-reload.
+
+[meta]
+id = "cyber-amber"
+name = "Cyber Amber"
+author = "Forge"
+mode = "dark"
+
+[material]
+corner_radius = 6
+tab_style = "lifted"
+density = "normal"
+border_contrast = "normal"
+active_line_style = "full"
+
+[colors]
+canvas_bg = "#0D0C0B"
+surface_bg = "#151311"
+elevated_bg = "#1C1916"
+gutter_bg = "#110F0E"
+cur_line_bg = "#1F1B17"
+border_rgb = "#322B24"
+fg_rgb = "#F4ECE1"
+muted_rgb = "#9C8F7E"
+cursor_rgb = "#F59E0B"
+selection_bg = "#3D301D"
+accent_rgb = "#F59E0B"
+indent_guide_rgb = "#27221C"
+match_bg = "#4A3A15"
+cur_match_bg = "#B45309"
+bracket_bg = "#3A2F22"
+diag_err_rgb = "#FB7185"
+diag_warn_rgb = "#FBBF24"
+diag_ok_rgb = "#34D399"
+tok_kw = "#F59E0B"
+tok_type = "#38BDF8"
+tok_fn = "#FDE68A"
+tok_str = "#34D399"
+tok_num = "#FB923C"
+tok_cmt = "#756A5C"
+tok_op = "#FBBF24"
+tok_own = "#FB7185"
+tok_anno = "#7DD3FC"
+tok_mod = "#38BDF8"
+tok_punc = "#A89B8B"
+tok_heading = "#F59E0B"
+tok_key = "#FDBA74"

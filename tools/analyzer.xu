@@ -1,0 +1,310 @@
+@forge/tools
+
+fcore #forge/core
+ftext #forge/text
+fsyn #forge/syntax
+#strings
+
+pub const DIAG_INFO = 0
+pub const DIAG_WARN = 1
+pub const DIAG_ERROR = 2
+
+pub struct Diagnostic {
+    pub line int
+    pub col int
+    pub severity int
+    pub message string
+}
+
+pub struct AnalysisResult {
+    pub ok bool
+    pub summary string
+    pub fn_count int
+    pub import_count int
+    pub diags []Diagnostic
+}
+
+fn analyze_braces_generic(
+    raw &string,
+    is_xu bool,
+    out_fn $&int,
+    out_imp $&int,
+    out_diags $&[]Diagnostic
+) bool {
+    *out_fn = 0
+    *out_imp = 0
+    $braces := 0
+    $parens := 0
+    $brackets := 0
+    $in_blk_cmt := false
+    $line := 1
+    $col := 1
+    $pos := 0
+    $in_str := false
+    $str_q := 0
+    $str_line := 1
+    $str_col := 1
+    $in_line_cmt := false
+    $line_start := true
+    $line_buf := ""
+
+    while pos < raw.len {
+        ch := (*raw)[pos] & 255
+        if ch == 10 {
+            if in_str {
+                out_diags.push(Diagnostic{line: str_line, col: str_col, severity: DIAG_ERROR, message: "unclosed string literal"})
+                in_str = false
+            }
+            if is_xu && line_buf.len > 0 {
+                tr := strings.trim_space(&line_buf)
+                if fcore.starts_with(&tr, "#") || (!fcore.starts_with(&tr, "//") && fcore.index_of(&tr, " #", 0) > 0) {
+                    *out_imp += 1
+                }
+                if fcore.starts_with(&tr, "fn ") || fcore.starts_with(&tr, "pub fn ") { *out_fn += 1 }
+            }
+            line_buf = ""
+            in_line_cmt = false
+            line_start = true
+            line += 1
+            col = 1
+            pos += 1
+            ->
+        }
+        line_buf.push_byte(ch)
+        if in_blk_cmt {
+            if ch == 42 && pos + 1 < raw.len && ((*raw)[pos + 1] & 255) == 47 {
+                in_blk_cmt = false
+                pos += 2
+                col += 2
+                ->
+            }
+            pos += 1
+            col += 1
+            ->
+        }
+        if in_line_cmt {
+            pos += 1
+            col += 1
+            ->
+        }
+        if in_str {
+            if ch == 92 && pos + 1 < raw.len {
+                pos += 2
+                col += 2
+                ->
+            }
+            if ch == str_q { in_str = false }
+            pos += 1
+            col += 1
+            ->
+        }
+        if ch == 47 && pos + 1 < raw.len && ((*raw)[pos + 1] & 255) == 47 {
+            in_line_cmt = true
+            pos += 2
+            col += 2
+            ->
+        }
+        if ch == 47 && pos + 1 < raw.len && ((*raw)[pos + 1] & 255) == 42 {
+            in_blk_cmt = true
+            pos += 2
+            col += 2
+            ->
+        }
+        if ch == 34 || (ch == 39 && is_xu) {
+            in_str = true
+            str_q = ch
+            str_line = line
+            str_col = col
+            pos += 1
+            col += 1
+            ->
+        }
+        if ch == 123 { braces += 1 }
+        else if ch == 125 {
+            braces -= 1
+            if braces < 0 {
+                out_diags.push(Diagnostic{line: line, col: col, severity: DIAG_ERROR, message: "unmatched closing '}'"})
+                braces = 0
+            }
+        } else if ch == 40 { parens += 1 }
+        else if ch == 41 {
+            parens -= 1
+            if parens < 0 {
+                out_diags.push(Diagnostic{line: line, col: col, severity: DIAG_ERROR, message: "unmatched closing ')'"})
+                parens = 0
+            }
+        } else if ch == 91 { brackets += 1 }
+        else if ch == 93 {
+            brackets -= 1
+            if brackets < 0 {
+                out_diags.push(Diagnostic{line: line, col: col, severity: DIAG_ERROR, message: "unmatched closing ']'"})
+                brackets = 0
+            }
+        }
+        _ := line_start
+        line_start = false
+        pos += 1
+        col += 1
+    }
+    if is_xu && line_buf.len > 0 {
+        tr := strings.trim_space(&line_buf)
+        if fcore.starts_with(&tr, "#") || (!fcore.starts_with(&tr, "//") && fcore.index_of(&tr, " #", 0) > 0) {
+            *out_imp += 1
+        }
+        if fcore.starts_with(&tr, "fn ") || fcore.starts_with(&tr, "pub fn ") { *out_fn += 1 }
+    }
+    if in_str {
+        out_diags.push(Diagnostic{line: str_line, col: str_col, severity: DIAG_ERROR, message: "unclosed string literal"})
+    }
+    if in_blk_cmt {
+        out_diags.push(Diagnostic{line: line, col: 1, severity: DIAG_ERROR, message: "unclosed block comment '/*'"})
+    }
+    if braces > 0 {
+        out_diags.push(Diagnostic{line: line, col: 1, severity: DIAG_ERROR, message: "unclosed '{' block (depth=" + str(braces) + ")"})
+    }
+    if parens > 0 {
+        out_diags.push(Diagnostic{line: line, col: 1, severity: DIAG_ERROR, message: "unclosed '(' (depth=" + str(parens) + ")"})
+    }
+    if brackets > 0 {
+        out_diags.push(Diagnostic{line: line, col: 1, severity: DIAG_ERROR, message: "unclosed '[' (depth=" + str(brackets) + ")"})
+    }
+    << out_diags.len == 0
+}
+
+pub fn analyze_document(doc &ftext.TextDocument) AnalysisResult {
+    raw := doc.table.slice(0, doc.table.total_len)
+    lc := doc.table.line_count()
+    $diags := []Diagnostic{}
+    $fn_cnt := 0
+    $imp_cnt := 0
+    lid := doc.lang_id
+    if is_brace_lang(lid) {
+        ok := analyze_braces_generic(&raw, lid == fsyn.LANG_XU, $&fn_cnt, $&imp_cnt, $&diags)
+        if !ok {
+            first := diags[0]
+            << AnalysisResult{
+                ok: false,
+                summary: "Ln " + str(first.line) + ":" + str(first.col) + " " + first.message,
+                fn_count: fn_cnt,
+                import_count: imp_cnt,
+                diags: diags
+            }
+        }
+        $sum := fsyn.language_name(lid) + " OK · " + str(lc) + " lines"
+        if lid == fsyn.LANG_XU {
+            sum = "XU Check OK · " + str(fn_cnt) + " fn · " + str(imp_cnt) + " imports · " + str(lc) + " lines"
+        }
+        << AnalysisResult{ok: true, summary: sum, fn_count: fn_cnt, import_count: imp_cnt, diags: diags}
+    }
+    << AnalysisResult{
+        ok: true,
+        summary: fsyn.language_name(lid) + " · " + str(lc) + " lines · " + str(doc.table.total_len) + " B",
+        fn_count: 0,
+        import_count: 0,
+        diags: diags
+    }
+}
+
+fn is_brace_lang(lang_id int) bool {
+    << lang_id == fsyn.LANG_XU || lang_id == fsyn.LANG_C || lang_id == fsyn.LANG_CPP ||
+       lang_id == fsyn.LANG_RUST || lang_id == fsyn.LANG_GO || lang_id == fsyn.LANG_ZIG ||
+       lang_id == fsyn.LANG_JS || lang_id == fsyn.LANG_TS || lang_id == fsyn.LANG_JAVA ||
+       lang_id == fsyn.LANG_KOTLIN || lang_id == fsyn.LANG_CSHARP || lang_id == fsyn.LANG_SWIFT ||
+       lang_id == fsyn.LANG_CSS || lang_id == fsyn.LANG_GLSL || lang_id == fsyn.LANG_JSON
+}
+
+// Brace-aware formatter that ignores braces inside strings, line comments, and block comments.
+pub fn format_source_text(
+    lang_id int,
+    raw &string,
+    tab_size int,
+    insert_spaces bool,
+    trim_trailing bool,
+    final_newline bool
+) string {
+    $dummy := false
+    lf := fcore.normalize_newlines_lf(raw, $&dummy)
+    brace_fmt := is_brace_lang(lang_id)
+    unit := fcore.sel_s(insert_spaces, fcore.repeat_spaces(fcore.clamp_i(tab_size, 1, 8)), "\t")
+    $out := ""
+    $depth := 0
+    $in_blk_cmt := false
+    $pos := 0
+
+    while pos <= lf.len {
+        $nl := fcore.index_of_byte(&lf, 10, pos)
+        is_last := nl < 0
+        if is_last { nl = lf.len }
+        line_raw := lf[pos:nl]
+        if brace_fmt {
+            tr := strings.trim_space(&line_raw)
+            if tr.len == 0 {
+                // Keep blank line empty
+            } else {
+                $starts_close := false
+                if !in_blk_cmt && ((tr[0] & 255) == 125 || (tr[0] & 255) == 93) && depth > 0 {
+                    starts_close = true
+                    depth -= 1
+                }
+                for _ in 0:depth { out.push_str(unit) }
+                out.push_str(tr)
+                // Scan line ignoring strings & comments to compute net brace delta.
+                $in_s := false
+                $sq := 0
+                $i := 0
+                while i < tr.len {
+                    c := tr[i] & 255
+                    if in_blk_cmt {
+                        if c == 42 && i + 1 < tr.len && (tr[i + 1] & 255) == 47 {
+                            in_blk_cmt = false
+                            i += 2
+                            ->
+                        }
+                        i += 1
+                        ->
+                    }
+                    if in_s {
+                        if c == 92 && i + 1 < tr.len {
+                            i += 2
+                            ->
+                        }
+                        if c == sq { in_s = false }
+                        i += 1
+                        ->
+                    }
+                    if c == 47 && i + 1 < tr.len && (tr[i + 1] & 255) == 47 { <- }
+                    if c == 47 && i + 1 < tr.len && (tr[i + 1] & 255) == 42 {
+                        in_blk_cmt = true
+                        i += 2
+                        ->
+                    }
+                    if c == 34 || c == 39 {
+                        in_s = true
+                        sq = c
+                    } else if c == 123 || (lang_id == fsyn.LANG_JSON && c == 91) {
+                        depth += 1
+                    } else if (c == 125 || (lang_id == fsyn.LANG_JSON && c == 93)) && !(i == 0 && starts_close) && depth > 0 {
+                        depth -= 1
+                    }
+                    i += 1
+                }
+            }
+        } else {
+            $end := line_raw.len
+            if trim_trailing {
+                while end > 0 {
+                    b := line_raw[end - 1] & 255
+                    if b == 32 || b == 9 { end -= 1 } else { <- }
+                }
+            }
+            out.push_str(line_raw[0:end])
+        }
+        if is_last { <- }
+        out.push_byte(10)
+        pos = nl + 1
+    }
+    if final_newline && out.len > 0 && (out[out.len - 1] & 255) != 10 {
+        out.push_byte(10)
+    }
+    << out
+}

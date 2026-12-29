@@ -1,0 +1,428 @@
+@forge/core
+
+// Official XUOS VI Manual v2.6.0 Brand Palette
+pub const XU_BRAND_500 = 0xE11D48
+pub const XU_BRAND_600 = 0xBE123C
+pub const XU_BRAND_GLOW = 0xFF385C
+pub const XU_AMBER = 0xF59E0B
+pub const XU_SUCCESS = 0x10B981
+pub const XU_SKY = 0x38BDF8
+pub const XU_PURPLE = 0xA855F7
+pub const XU_PINK = 0xEC4899
+pub const XU_BLUE = 0x60A5FA
+
+pub const TAB_STYLE_FLAT = 0
+pub const TAB_STYLE_PILL = 1
+pub const TAB_STYLE_UNDERLINE = 2
+pub const TAB_STYLE_LIFTED = 3
+
+pub const DENSITY_COMPACT = 0
+pub const DENSITY_NORMAL = 1
+pub const DENSITY_SPACIOUS = 2
+
+pub const ACTIVE_LINE_FULL = 0
+pub const ACTIVE_LINE_GUTTER = 1
+pub const ACTIVE_LINE_FRAME = 2
+
+pub const BORDER_SUBTLE = 0
+pub const BORDER_NORMAL = 1
+pub const BORDER_CRISP = 2
+
+pub const BG_SOLID = 0
+pub const BG_GRADIENT = 1
+pub const BG_DOTS = 2
+pub const BG_GRID = 3
+pub const BG_IMAGE = 4
+
+pub const SCROLLBAR_PILL = 0
+pub const SCROLLBAR_THIN = 1
+pub const SCROLLBAR_CLASSIC = 2
+pub const SCROLLBAR_HIDDEN = 3
+
+pub const GUTTER_NORMAL = 0
+pub const GUTTER_MINIMAL = 1
+pub const GUTTER_ACCENT = 2
+
+pub struct EditorTheme {
+    pub is_dark bool
+    pub name string
+    pub label string
+    pub author string
+    pub corner_radius int
+    pub tab_style int
+    pub density int
+    pub border_contrast int
+    pub active_line_style int
+    pub is_custom bool
+    pub bg_style int
+    pub bg_gradient_end int
+    pub bg_strength int
+    pub bg_image string
+    pub scrollbar_style int
+    pub gutter_style int
+    pub mono_font string
+    pub ui_font string
+    pub canvas_bg int
+    pub surface_bg int
+    pub elevated_bg int
+    pub gutter_bg int
+    pub cur_line_bg int
+    pub border_rgb int
+    pub fg_rgb int
+    pub muted_rgb int
+    pub cursor_rgb int
+    pub selection_bg int
+    pub accent_rgb int
+    pub indent_guide_rgb int
+    pub match_bg int
+    pub cur_match_bg int
+    pub bracket_bg int
+    pub diag_err_rgb int
+    pub diag_warn_rgb int
+    pub diag_ok_rgb int
+    pub tok_kw int
+    pub tok_type int
+    pub tok_fn int
+    pub tok_str int
+    pub tok_num int
+    pub tok_cmt int
+    pub tok_op int
+    pub tok_own int
+    pub tok_anno int
+    pub tok_mod int
+    pub tok_punc int
+    pub tok_heading int
+    pub tok_key int
+}
+
+pub fn builtin_theme_names() []string {
+    << [
+        "obsidian-dark",
+        "paper-light",
+        "midnight-jade",
+        "warm-parchment",
+        "tokyo-night",
+        "catppuccin-mocha",
+        "dracula",
+        "nord",
+        "solarized-dark",
+        "gruvbox-dark"
+    ]
+}
+
+pub fn theme_clone(t &EditorTheme) EditorTheme {
+    << EditorTheme{
+        is_dark: t.is_dark,
+        name: t.name + "",
+        label: t.label + "",
+        author: t.author + "",
+        corner_radius: t.corner_radius,
+        tab_style: t.tab_style,
+        density: t.density,
+        border_contrast: t.border_contrast,
+        active_line_style: t.active_line_style,
+        is_custom: t.is_custom,
+        bg_style: t.bg_style,
+        bg_gradient_end: t.bg_gradient_end,
+        bg_strength: t.bg_strength,
+        bg_image: t.bg_image + "",
+        scrollbar_style: t.scrollbar_style,
+        gutter_style: t.gutter_style,
+        mono_font: t.mono_font + "",
+        ui_font: t.ui_font + "",
+        canvas_bg: t.canvas_bg,
+        surface_bg: t.surface_bg,
+        elevated_bg: t.elevated_bg,
+        gutter_bg: t.gutter_bg,
+        cur_line_bg: t.cur_line_bg,
+        border_rgb: t.border_rgb,
+        fg_rgb: t.fg_rgb,
+        muted_rgb: t.muted_rgb,
+        cursor_rgb: t.cursor_rgb,
+        selection_bg: t.selection_bg,
+        accent_rgb: t.accent_rgb,
+        indent_guide_rgb: t.indent_guide_rgb,
+        match_bg: t.match_bg,
+        cur_match_bg: t.cur_match_bg,
+        bracket_bg: t.bracket_bg,
+        diag_err_rgb: t.diag_err_rgb,
+        diag_warn_rgb: t.diag_warn_rgb,
+        diag_ok_rgb: t.diag_ok_rgb,
+        tok_kw: t.tok_kw,
+        tok_type: t.tok_type,
+        tok_fn: t.tok_fn,
+        tok_str: t.tok_str,
+        tok_num: t.tok_num,
+        tok_cmt: t.tok_cmt,
+        tok_op: t.tok_op,
+        tok_own: t.tok_own,
+        tok_anno: t.tok_anno,
+        tok_mod: t.tok_mod,
+        tok_punc: t.tok_punc,
+        tok_heading: t.tok_heading,
+        tok_key: t.tok_key
+    }
+}
+
+pub fn blend_rgb(fg int, bg int, alpha_255 int) int {
+    a := clamp_i(alpha_255, 0, 255)
+    if a <= 0 { << bg }
+    if a >= 255 { << fg }
+    inv := 255 - a
+    r := (((fg >> 16) & 255) * a + ((bg >> 16) & 255) * inv + 127) / 255
+    g := (((fg >> 8) & 255) * a + ((bg >> 8) & 255) * inv + 127) / 255
+    b := ((fg & 255) * a + (bg & 255) * inv + 127) / 255
+    << (r << 16) | (g << 8) | b
+}
+
+pub fn contrast_fg_for(bg int) int {
+    r := (bg >> 16) & 255
+    g := (bg >> 8) & 255
+    b := bg & 255
+    lum := (299 * r + 587 * g + 114 * b) / 1000
+    if lum >= 145 { << 0x111827 }
+    << 0xFFFFFF
+}
+
+pub fn effective_border_rgb(t &EditorTheme) int {
+    if t.border_contrast == BORDER_SUBTLE {
+        << blend_rgb(t.border_rgb, t.canvas_bg, 115)
+    }
+    if t.border_contrast == BORDER_CRISP {
+        << blend_rgb(t.fg_rgb, t.border_rgb, 76)
+    }
+    << t.border_rgb
+}
+
+pub fn rgb_pack(r int, g int, b int) int {
+    cr := clamp_i(r, 0, 255)
+    cg := clamp_i(g, 0, 255)
+    cb := clamp_i(b, 0, 255)
+    << (cr << 16) | (cg << 8) | cb
+}
+
+pub fn theme_obsidian_dark() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "obsidian-dark", label: "Obsidian Dark", author: "Forge",
+        corner_radius: 6, tab_style: TAB_STYLE_LIFTED, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x1B1024, bg_strength: 32, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x0B0A0F, surface_bg: 0x121119, elevated_bg: 0x191722,
+        gutter_bg: 0x0E0D14, cur_line_bg: 0x1A1826, border_rgb: 0x2A2738,
+        fg_rgb: 0xF1F5F9, muted_rgb: 0x8E9BB0, cursor_rgb: XU_BRAND_GLOW,
+        selection_bg: 0x352D52, accent_rgb: XU_BRAND_500, indent_guide_rgb: 0x232030,
+        match_bg: 0x4A3A15, cur_match_bg: 0x92400E, bracket_bg: 0x2A3548,
+        diag_err_rgb: XU_BRAND_GLOW, diag_warn_rgb: XU_AMBER, diag_ok_rgb: XU_SUCCESS,
+        tok_kw: 0xFF5370, tok_type: 0x38BDF8, tok_fn: 0xC084FC,
+        tok_str: 0x34D399, tok_num: 0xFBBF24, tok_cmt: 0x64748B,
+        tok_op: 0xF59E0B, tok_own: 0xF472B6, tok_anno: 0x60A5FA,
+        tok_mod: 0x38BDF8, tok_punc: 0x94A3B8, tok_heading: 0xFF5370, tok_key: 0x7DD3FC
+    }
+}
+
+pub fn theme_paper_light() EditorTheme {
+    << EditorTheme{
+        is_dark: false, name: "paper-light", label: "Paper Light", author: "Forge",
+        corner_radius: 6, tab_style: TAB_STYLE_LIFTED, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0xEEF2F7, bg_strength: 32, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0xFFFFFF, surface_bg: 0xF4F5F7, elevated_bg: 0xFAF9F7,
+        gutter_bg: 0xF9FAFB, cur_line_bg: 0xF1F5F9, border_rgb: 0xCBD5E1,
+        fg_rgb: 0x111827, muted_rgb: 0x64748B, cursor_rgb: XU_BRAND_600,
+        selection_bg: 0xFCE7F3, accent_rgb: XU_BRAND_600, indent_guide_rgb: 0xE2E8F0,
+        match_bg: 0xFEF08A, cur_match_bg: 0xFBBF24, bracket_bg: 0xDBEAFE,
+        diag_err_rgb: XU_BRAND_600, diag_warn_rgb: 0xD97706, diag_ok_rgb: 0x059669,
+        tok_kw: 0xBE123C, tok_type: 0x0369A1, tok_fn: 0x7E22CE,
+        tok_str: 0x047857, tok_num: 0x92400E, tok_cmt: 0x6B7280,
+        tok_op: 0xB45309, tok_own: 0x9D174D, tok_anno: 0x1D4ED8,
+        tok_mod: 0x0284C7, tok_punc: 0x475569, tok_heading: 0xBE123C, tok_key: 0x0369A1
+    }
+}
+
+pub fn theme_midnight_jade() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "midnight-jade", label: "Midnight Jade", author: "Forge",
+        corner_radius: 8, tab_style: TAB_STYLE_PILL, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x0D2426, bg_strength: 42, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x0B1214, surface_bg: 0x101A1D, elevated_bg: 0x152327,
+        gutter_bg: 0x0D1618, cur_line_bg: 0x142428, border_rgb: 0x22363C,
+        fg_rgb: 0xE6F2F0, muted_rgb: 0x7FA0A4, cursor_rgb: 0x2DD4BF,
+        selection_bg: 0x1C3C40, accent_rgb: 0x2DD4BF, indent_guide_rgb: 0x1A2C31,
+        match_bg: 0x3B3A1E, cur_match_bg: 0x856D1E, bracket_bg: 0x1E3D42,
+        diag_err_rgb: 0xFB7185, diag_warn_rgb: 0xFBBF24, diag_ok_rgb: 0x34D399,
+        tok_kw: 0x2DD4BF, tok_type: 0x38BDF8, tok_fn: 0xA7F3D0,
+        tok_str: 0xFCD34D, tok_num: 0xFB923C, tok_cmt: 0x5B7B7F,
+        tok_op: 0x5EEAD4, tok_own: 0xF472B6, tok_anno: 0x7DD3FC,
+        tok_mod: 0x38BDF8, tok_punc: 0x86A6AA, tok_heading: 0x2DD4BF, tok_key: 0x67E8F9
+    }
+}
+
+pub fn theme_warm_parchment() EditorTheme {
+    << EditorTheme{
+        is_dark: false, name: "warm-parchment", label: "Warm Parchment", author: "Forge",
+        corner_radius: 6, tab_style: TAB_STYLE_UNDERLINE, density: DENSITY_SPACIOUS,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_GUTTER, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0xF1E8D6, bg_strength: 36, bg_image: "",
+        scrollbar_style: SCROLLBAR_THIN, gutter_style: GUTTER_MINIMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0xFAF6EE, surface_bg: 0xF2ECE0, elevated_bg: 0xEFE8D9,
+        gutter_bg: 0xF5F0E5, cur_line_bg: 0xEFE7D8, border_rgb: 0xD6CBB8,
+        fg_rgb: 0x2B251D, muted_rgb: 0x786B59, cursor_rgb: 0xB45309,
+        selection_bg: 0xE6D7BC, accent_rgb: 0xB45309, indent_guide_rgb: 0xE4DAC8,
+        match_bg: 0xFDE68A, cur_match_bg: 0xF59E0B, bracket_bg: 0xE0E7D5,
+        diag_err_rgb: 0xB91C1C, diag_warn_rgb: 0xB45309, diag_ok_rgb: 0x15803D,
+        tok_kw: 0x9F1239, tok_type: 0x0F766E, tok_fn: 0x6D28D9,
+        tok_str: 0x166534, tok_num: 0xB45309, tok_cmt: 0x857867,
+        tok_op: 0x9A3412, tok_own: 0x9D174D, tok_anno: 0x1D4ED8,
+        tok_mod: 0x0F766E, tok_punc: 0x5F5445, tok_heading: 0x9F1239, tok_key: 0x0F766E
+    }
+}
+
+pub fn theme_tokyo_night() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "tokyo-night", label: "Tokyo Night", author: "Forge",
+        corner_radius: 8, tab_style: TAB_STYLE_PILL, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x1E2642, bg_strength: 40, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x1A1B26, surface_bg: 0x16161E, elevated_bg: 0x1F2335,
+        gutter_bg: 0x171822, cur_line_bg: 0x24283B, border_rgb: 0x2F354D,
+        fg_rgb: 0xC0CAF5, muted_rgb: 0x7982A9, cursor_rgb: 0x7AA2F7,
+        selection_bg: 0x33467C, accent_rgb: 0x7AA2F7, indent_guide_rgb: 0x272B3F,
+        match_bg: 0x4E4630, cur_match_bg: 0x8F7230, bracket_bg: 0x313B5A,
+        diag_err_rgb: 0xF7768E, diag_warn_rgb: 0xE0AF68, diag_ok_rgb: 0x9ECE6A,
+        tok_kw: 0xBB9AF7, tok_type: 0x2AC3DE, tok_fn: 0x7AA2F7,
+        tok_str: 0x9ECE6A, tok_num: 0xFF9E64, tok_cmt: 0x616A91,
+        tok_op: 0x89DDFF, tok_own: 0xF7768E, tok_anno: 0xE0AF68,
+        tok_mod: 0x7DCFFF, tok_punc: 0x8D96BC, tok_heading: 0x7AA2F7, tok_key: 0x73DACA
+    }
+}
+
+pub fn theme_catppuccin_mocha() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "catppuccin-mocha", label: "Catppuccin Mocha", author: "Forge",
+        corner_radius: 10, tab_style: TAB_STYLE_PILL, density: DENSITY_NORMAL,
+        border_contrast: BORDER_SUBTLE, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x27203B, bg_strength: 38, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x1E1E2E, surface_bg: 0x181825, elevated_bg: 0x242438,
+        gutter_bg: 0x1B1B2A, cur_line_bg: 0x28283D, border_rgb: 0x3A3D52,
+        fg_rgb: 0xCDD6F4, muted_rgb: 0x8991AD, cursor_rgb: 0xF5E0DC,
+        selection_bg: 0x3E405C, accent_rgb: 0xCBA6F7, indent_guide_rgb: 0x2F3146,
+        match_bg: 0x524830, cur_match_bg: 0x8E7438, bracket_bg: 0x3B4261,
+        diag_err_rgb: 0xF38BA8, diag_warn_rgb: 0xF9E2AF, diag_ok_rgb: 0xA6E3A1,
+        tok_kw: 0xCBA6F7, tok_type: 0x89DCEB, tok_fn: 0x89B4FA,
+        tok_str: 0xA6E3A1, tok_num: 0xFAB387, tok_cmt: 0x6C7086,
+        tok_op: 0x94E2D5, tok_own: 0xF38BA8, tok_anno: 0xF9E2AF,
+        tok_mod: 0x89B4FA, tok_punc: 0x9399B2, tok_heading: 0xCBA6F7, tok_key: 0x94E2D5
+    }
+}
+
+pub fn theme_dracula() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "dracula", label: "Dracula", author: "Forge",
+        corner_radius: 6, tab_style: TAB_STYLE_FLAT, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x302642, bg_strength: 34, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x282A36, surface_bg: 0x21222C, elevated_bg: 0x343746,
+        gutter_bg: 0x242631, cur_line_bg: 0x323545, border_rgb: 0x44475A,
+        fg_rgb: 0xF8F8F2, muted_rgb: 0x9EA8C7, cursor_rgb: 0xFF79C6,
+        selection_bg: 0x44475A, accent_rgb: 0xBD93F9, indent_guide_rgb: 0x3A3D4E,
+        match_bg: 0x564B2C, cur_match_bg: 0x8B7526, bracket_bg: 0x484C63,
+        diag_err_rgb: 0xFF5555, diag_warn_rgb: 0xFFB86C, diag_ok_rgb: 0x50FA7B,
+        tok_kw: 0xFF79C6, tok_type: 0x8BE9FD, tok_fn: 0x50FA7B,
+        tok_str: 0xF1FA8C, tok_num: 0xBD93F9, tok_cmt: 0x7A88B4,
+        tok_op: 0xFF79C6, tok_own: 0xFFB86C, tok_anno: 0x8BE9FD,
+        tok_mod: 0x8BE9FD, tok_punc: 0xB8C0DC, tok_heading: 0xBD93F9, tok_key: 0x8BE9FD
+    }
+}
+
+pub fn theme_nord() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "nord", label: "Nord", author: "Forge",
+        corner_radius: 6, tab_style: TAB_STYLE_UNDERLINE, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x2A384A, bg_strength: 34, bg_image: "",
+        scrollbar_style: SCROLLBAR_THIN, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x2E3440, surface_bg: 0x272C36, elevated_bg: 0x3B4252,
+        gutter_bg: 0x2B303B, cur_line_bg: 0x363D4B, border_rgb: 0x4C566A,
+        fg_rgb: 0xECEFF4, muted_rgb: 0x9AA5B8, cursor_rgb: 0x88C0D0,
+        selection_bg: 0x434C5E, accent_rgb: 0x88C0D0, indent_guide_rgb: 0x3E4554,
+        match_bg: 0x4F4A33, cur_match_bg: 0x7A6F3E, bracket_bg: 0x455163,
+        diag_err_rgb: 0xBF616A, diag_warn_rgb: 0xEBCB8B, diag_ok_rgb: 0xA3BE8C,
+        tok_kw: 0x81A1C1, tok_type: 0x8FBCBB, tok_fn: 0x88C0D0,
+        tok_str: 0xA3BE8C, tok_num: 0xB48EAD, tok_cmt: 0x7A87A0,
+        tok_op: 0x81A1C1, tok_own: 0xD08770, tok_anno: 0xEBCB8B,
+        tok_mod: 0x88C0D0, tok_punc: 0xB4BECE, tok_heading: 0x88C0D0, tok_key: 0x8FBCBB
+    }
+}
+
+pub fn theme_solarized_dark() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "solarized-dark", label: "Solarized Dark", author: "Forge",
+        corner_radius: 4, tab_style: TAB_STYLE_FLAT, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x053844, bg_strength: 32, bg_image: "",
+        scrollbar_style: SCROLLBAR_CLASSIC, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x002B36, surface_bg: 0x073642, elevated_bg: 0x0B3E4B,
+        gutter_bg: 0x03303B, cur_line_bg: 0x083A47, border_rgb: 0x1E5563,
+        fg_rgb: 0x93A1A1, muted_rgb: 0x708790, cursor_rgb: 0x2AA198,
+        selection_bg: 0x114E5E, accent_rgb: 0x268BD2, indent_guide_rgb: 0x0D4250,
+        match_bg: 0x4A4519, cur_match_bg: 0x786E1A, bracket_bg: 0x155263,
+        diag_err_rgb: 0xDC322F, diag_warn_rgb: 0xB58900, diag_ok_rgb: 0x859900,
+        tok_kw: 0x859900, tok_type: 0xB58900, tok_fn: 0x268BD2,
+        tok_str: 0x2AA198, tok_num: 0xD33682, tok_cmt: 0x657B83,
+        tok_op: 0xCB4B16, tok_own: 0x6C71C4, tok_anno: 0xCB4B16,
+        tok_mod: 0x268BD2, tok_punc: 0x839496, tok_heading: 0x268BD2, tok_key: 0x2AA198
+    }
+}
+
+pub fn theme_gruvbox_dark() EditorTheme {
+    << EditorTheme{
+        is_dark: true, name: "gruvbox-dark", label: "Gruvbox Dark", author: "Forge",
+        corner_radius: 4, tab_style: TAB_STYLE_LIFTED, density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL, active_line_style: ACTIVE_LINE_FULL, is_custom: false,
+        bg_style: BG_SOLID, bg_gradient_end: 0x362C22, bg_strength: 32, bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL, gutter_style: GUTTER_NORMAL, mono_font: "", ui_font: "",
+        canvas_bg: 0x282828, surface_bg: 0x1D2021, elevated_bg: 0x32302F,
+        gutter_bg: 0x232222, cur_line_bg: 0x33302E, border_rgb: 0x504945,
+        fg_rgb: 0xEBDBB2, muted_rgb: 0xA89984, cursor_rgb: 0xFE8019,
+        selection_bg: 0x453E39, accent_rgb: 0xFABD2F, indent_guide_rgb: 0x3A3735,
+        match_bg: 0x5A4820, cur_match_bg: 0x8C6B1D, bracket_bg: 0x4C4641,
+        diag_err_rgb: 0xFB4934, diag_warn_rgb: 0xFABD2F, diag_ok_rgb: 0xB8BB26,
+        tok_kw: 0xFB4934, tok_type: 0xFABD2F, tok_fn: 0xB8BB26,
+        tok_str: 0x8EC07C, tok_num: 0xD3869B, tok_cmt: 0x928374,
+        tok_op: 0xFE8019, tok_own: 0xD3869B, tok_anno: 0x83A598,
+        tok_mod: 0x83A598, tok_punc: 0xBDAE93, tok_heading: 0xFE8019, tok_key: 0x83A598
+    }
+}
+
+pub fn theme_by_name(name &string) EditorTheme {
+    low := to_lower_ascii(name)
+    if low == "light" || low == "paper-light" || low == "paper" { << theme_paper_light() }
+    if low == "midnight-jade" || low == "jade" { << theme_midnight_jade() }
+    if low == "warm-parchment" || low == "parchment" { << theme_warm_parchment() }
+    if low == "tokyo-night" || low == "tokyo" { << theme_tokyo_night() }
+    if low == "catppuccin-mocha" || low == "catppuccin" || low == "mocha" { << theme_catppuccin_mocha() }
+    if low == "dracula" { << theme_dracula() }
+    if low == "nord" { << theme_nord() }
+    if low == "solarized-dark" || low == "solarized" { << theme_solarized_dark() }
+    if low == "gruvbox-dark" || low == "gruvbox" { << theme_gruvbox_dark() }
+    << theme_obsidian_dark()
+}
+
+pub fn next_builtin_theme_name(cur &string) string {
+    names := builtin_theme_names()
+    low := to_lower_ascii(cur)
+    for i in 0:names.len {
+        if names[i] == low {
+            if i + 1 < names.len { << names[i + 1] }
+            << names[0]
+        }
+    }
+    << names[0]
+}

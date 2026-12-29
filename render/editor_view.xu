@@ -1,0 +1,428 @@
+@forge/render
+
+fcore #forge/core
+plat #forge/platform
+ftext #forge/text
+fsyn #forge/syntax
+fsrch #forge/search
+ftools #forge/tools
+
+pub const MINIMAP_W = 84
+pub const SCROLLBAR_W = 10
+
+pub struct EditorViewport {
+    pub x int
+    pub y int
+    pub w int
+    pub h int
+    pub pad_x int
+    pub pad_y int
+    pub focused bool
+}
+
+pub fn vp_pad_x(vp &EditorViewport) int {
+    if vp.pad_x > 0 { << vp.pad_x }
+    << 14
+}
+
+pub fn vp_pad_y(vp &EditorViewport) int {
+    if vp.pad_y > 0 { << vp.pad_y }
+    << 8
+}
+
+pub fn gutter_width(cfg &fcore.ForgeConfig, line_count int, cw int) int {
+    if !cfg.show_line_numbers { << 18 }
+    $digits := 3
+    $n := line_count
+    while n >= 1000 && digits < 7 {
+        digits += 1
+        n = n / 10
+    }
+    << fcore.max_i(56, digits * fcore.max_i(7, cw) + 30)
+}
+
+pub fn minimap_width(cfg &fcore.ForgeConfig, vp_w int) int {
+    if !cfg.show_minimap || vp_w < 380 { << 0 }
+    << MINIMAP_W
+}
+
+pub fn code_origin_x(vp &EditorViewport, cfg &fcore.ForgeConfig, line_count int, cw int) int {
+    << vp.x + gutter_width(cfg, line_count, cw) + vp_pad_x(vp)
+}
+
+pub fn visible_line_capacity(vp &EditorViewport, ch int) int {
+    $d := fcore.max_i(8, ch)
+    if d <= 0 { d = 8 }
+    << fcore.max_i(1, (vp.h - vp_pad_y(vp) * 2) / d)
+}
+
+fn draw_line_squiggle(raster $&plat.SwRaster, x0 int, x1 int, y int, rgb int) {
+    $x := x0
+    while x < x1 {
+        off := fcore.sel_i(((x - x0) / 3) % 2 == 0, 0, 1)
+        raster.fill_rect(x, y + off, fcore.min_i(3, x1 - x), 1, rgb)
+        x += 3
+    }
+}
+
+fn render_minimap(
+    raster $&plat.SwRaster,
+    th &fcore.EditorTheme,
+    cfg &fcore.ForgeConfig,
+    doc &ftext.TextDocument,
+    mm_x int,
+    vp_y int,
+    mm_w int,
+    vp_h int,
+    scroll_y int,
+    max_vis int,
+    lex_states &[]int
+) {
+    bdr_col := fcore.effective_border_rgb(th)
+    raster.fill_rect(mm_x, vp_y, mm_w, vp_h, th.surface_bg)
+    raster.fill_rect(mm_x, vp_y, 1, vp_h, bdr_col)
+    lc := doc.table.line_count()
+    px_per_line := 2
+    max_mm_lines := fcore.max_i(1, vp_h / px_per_line)
+    $start_l := 0
+    if lc > max_mm_lines {
+        $denom := fcore.max_i(1, lc - max_vis)
+        if denom <= 0 { denom = 1 }
+        ratio := fcore.clamp_i(scroll_y, 0, denom)
+        start_l = (ratio * (lc - max_mm_lines)) / denom
+    }
+    band_y := vp_y + fcore.max_i(2, (scroll_y - start_l) * px_per_line)
+    band_h := fcore.clamp_i(max_vis * px_per_line, 14, fcore.max_i(14, vp_h - 4))
+    band_r := fcore.min_i(4, th.corner_radius)
+    raster.fill_rounded_rect_alpha(mm_x + 3, band_y, mm_w - 6, band_h, band_r, th.accent_rgb, 28)
+    raster.draw_rounded_border(mm_x + 3, band_y, mm_w - 6, band_h, band_r, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 65))
+
+    $i := 0
+    while i < max_mm_lines && start_l + i < lc {
+        li := start_l + i
+        ln := doc.table.line_text(li)
+        if ln.len > 0 {
+            $st := fsyn.LEX_NORMAL
+            if li < lex_states.len { st = lex_states[li] }
+            spans := fsyn.lex_line_state(doc.lang_id, &ln, $&st)
+            ly := vp_y + 2 + i * px_per_line
+            if spans.len > 0 {
+                for si in 0:spans.len {
+                    sp := spans[si]
+                    sx0 := mm_x + 8 + sp.start
+                    sx1 := mm_x + 8 + fcore.min_i(sp.end, mm_w - 14)
+                    if sx0 < mm_x + mm_w - 6 && sx1 > sx0 {
+                        col := fsyn.token_color(sp.kind, th)
+                        raster.fill_rect_alpha(sx0, ly, sx1 - sx0, 1, col, 148)
+                    }
+                }
+            } else {
+                w_px := fcore.min_i(ln.len, mm_w - 16)
+                if w_px > 0 { raster.fill_rect_alpha(mm_x + 8, ly, w_px, 1, th.muted_rgb, 100) }
+            }
+        }
+        i += 1
+    }
+    _ := cfg
+}
+
+pub fn render_editor_canvas(
+    raster $&plat.SwRaster,
+    fonts $&FontContext,
+    th &fcore.EditorTheme,
+    cfg &fcore.ForgeConfig,
+    vp &EditorViewport,
+    doc &ftext.TextDocument,
+    scroll_y int,
+    scroll_x int,
+    matches &[]fsrch.SearchMatch,
+    active_match_idx int,
+    diags &[]ftools.Diagnostic,
+    cursor_on bool,
+    lex_states &[]int,
+    bg_img &plat.BgImage
+) {
+    bdr_col := fcore.effective_border_rgb(th)
+    lc := doc.table.line_count()
+    cw := fcore.max_i(6, fonts.cell_w)
+    ch := fcore.max_i(12, fonts.cell_h)
+    pad_x := vp_pad_x(vp)
+    pad_y := vp_pad_y(vp)
+    gw := gutter_width(cfg, lc, cw)
+    mm_w := minimap_width(cfg, vp.w)
+    sb_w := fcore.sel_i(th.scrollbar_style == fcore.SCROLLBAR_HIDDEN, 0, SCROLLBAR_W)
+    code_x0 := vp.x + gw
+    code_clip_x1 := vp.x + vp.w - mm_w - sb_w - 2
+    code_origin := code_x0 + pad_x - scroll_x
+    max_vis := visible_line_capacity(vp, ch)
+    $tab_sz := fcore.clamp_i(cfg.tab_size, 1, 16)
+    if tab_sz <= 0 { tab_sz = 4 }
+    hl_r := fcore.min_i(3, th.corner_radius)
+    has_ambient := th.bg_style != fcore.BG_SOLID
+
+    // Backdrop Engine (solid / gradient / dots / grid / png image)
+    if th.bg_style == fcore.BG_IMAGE && bg_img.width > 0 && bg_img.height > 0 {
+        raster.blit_bg_image_cover(vp.x, vp.y, vp.w, vp.h, bg_img, th.canvas_bg, fcore.clamp_i(th.bg_strength, 5, 85))
+    } else if th.bg_style == fcore.BG_GRADIENT || th.bg_style == fcore.BG_IMAGE {
+        g_end := fcore.sel_i(th.bg_gradient_end > 0, th.bg_gradient_end, fcore.blend_rgb(th.accent_rgb, th.canvas_bg, 60))
+        bot := fcore.blend_rgb(g_end, th.canvas_bg, fcore.clamp_i((th.bg_strength * 255) / 100, 0, 255))
+        raster.fill_v_gradient(vp.x, vp.y, vp.w, vp.h, th.canvas_bg, bot)
+    } else {
+        raster.fill_rect(vp.x, vp.y, vp.w, vp.h, th.canvas_bg)
+        if th.bg_style == fcore.BG_DOTS {
+            raster.fill_dot_pattern(code_x0 + 1, vp.y, vp.w - gw - mm_w, vp.h, th.muted_rgb, 20, fcore.clamp_i(14 + th.bg_strength / 2, 12, 80))
+        } else if th.bg_style == fcore.BG_GRID {
+            raster.fill_grid_pattern(code_x0 + 1, vp.y, vp.w - gw - mm_w, vp.h, th.border_rgb, 24, fcore.clamp_i(18 + (th.bg_strength * 3) / 4, 16, 100))
+        }
+    }
+
+    // Gutter Styles (normal / minimal / accent)
+    if th.gutter_style == fcore.GUTTER_NORMAL {
+        if has_ambient {
+            raster.fill_rect_alpha(vp.x, vp.y, gw, vp.h, th.gutter_bg, 165)
+        } else {
+            raster.fill_rect(vp.x, vp.y, gw, vp.h, th.gutter_bg)
+        }
+        raster.fill_rect(code_x0, vp.y, 1, vp.h, bdr_col)
+    } else if th.gutter_style == fcore.GUTTER_ACCENT {
+        gt_c := fcore.blend_rgb(th.accent_rgb, th.gutter_bg, 26)
+        if has_ambient {
+            raster.fill_rect_alpha(vp.x, vp.y, gw, vp.h, gt_c, 185)
+        } else {
+            raster.fill_rect(vp.x, vp.y, gw, vp.h, gt_c)
+        }
+        raster.fill_rect(code_x0, vp.y, 1, vp.h, fcore.blend_rgb(th.accent_rgb, bdr_col, 95))
+    }
+
+    prim_off := doc.primary_offset()
+    $prim_row := 0
+    $prim_col := 0
+    doc.table.offset_to_line_col(prim_off, $&prim_row, $&prim_col)
+
+    // Matching bracket highlights (only for primary cursor)
+    $brk_a := -1
+    $brk_b := -1
+    if vp.focused {
+        m := fsyn.find_matching_bracket(doc, prim_off)
+        if m >= 0 {
+            brk_b = m
+            s_cur := doc.table.slice(prim_off, fcore.min_i(doc.table.total_len, prim_off + 1))
+            if s_cur.len == 1 && (s_cur[0] == 40 || s_cur[0] == 41 || s_cur[0] == 91 || s_cur[0] == 93 || s_cur[0] == 123 || s_cur[0] == 125) {
+                brk_a = prim_off
+            } else {
+                brk_a = prim_off - 1
+            }
+        }
+    }
+
+    // Visible line pass
+    $r := 0
+    while r < max_vis && scroll_y + r < lc {
+        li := scroll_y + r
+        ly := vp.y + pad_y + r * ch
+        $ls := 0
+        $le := 0
+        doc.table.line_bounds(li, $&ls, $&le)
+        ln := doc.table.slice(ls, le)
+        is_cur := li == prim_row
+
+        if is_cur {
+            if !doc.has_selection() {
+                if th.active_line_style == fcore.ACTIVE_LINE_FULL {
+                    if has_ambient {
+                        raster.fill_rect_alpha(code_x0 + 1, ly, vp.w - gw - mm_w - 1, ch, th.cur_line_bg, 155)
+                    } else {
+                        raster.fill_rect(code_x0 + 1, ly, vp.w - gw - mm_w - 1, ch, th.cur_line_bg)
+                    }
+                } else if th.active_line_style == fcore.ACTIVE_LINE_FRAME {
+                    fcol := fcore.blend_rgb(th.accent_rgb, th.canvas_bg, 72)
+                    raster.fill_rect(code_x0 + 1, ly, vp.w - gw - mm_w - 1, 1, fcol)
+                    raster.fill_rect(code_x0 + 1, ly + ch - 1, vp.w - gw - mm_w - 1, 1, fcol)
+                }
+            }
+            raster.fill_rect(vp.x, ly, 2, ch, th.accent_rgb)
+        }
+
+        // Indent guides
+        if cfg.show_indent_guides && ln.len > 0 {
+            $lead_sp := 0
+            $k := 0
+            while k < ln.len {
+                b := ln[k] & 255
+                if b == 32 { lead_sp += 1 }
+                else if b == 9 { lead_sp += tab_sz - (lead_sp % tab_sz) }
+                else { <- }
+                k += 1
+            }
+            $gcol := tab_sz
+            while gcol < lead_sp {
+                gx := code_origin + gcol * cw
+                if gx > code_x0 + 2 && gx < code_clip_x1 {
+                    raster.fill_rect(gx, ly, 1, ch, th.indent_guide_rgb)
+                }
+                gcol += tab_sz
+            }
+        }
+
+        // Search match highlights
+        for mi in 0:matches.len {
+            mt := matches[mi]
+            if mt.line == li {
+                vc0 := fcore.line_visual_col(&ln, mt.start_col, tab_sz)
+                vc1 := fcore.line_visual_col(&ln, mt.end_col, tab_sz)
+                mx0 := fcore.max_i(code_x0 + 1, code_origin + vc0 * cw)
+                mx1 := fcore.min_i(code_clip_x1, code_origin + fcore.max_i(vc0 + 1, vc1) * cw)
+                if mx1 > mx0 {
+                    bg_m := fcore.sel_i(mi == active_match_idx, th.cur_match_bg, th.match_bg)
+                    raster.fill_rounded_rect(mx0, ly + 1, mx1 - mx0, ch - 2, hl_r, bg_m)
+                }
+            }
+        }
+
+        // Selection highlights (multi-cursor aware)
+        for ci in 0:doc.cursors.len {
+            cs := ftext.cursor_start(&doc.cursors[ci])
+            ce := ftext.cursor_end(&doc.cursors[ci])
+            if cs < ce && ce > ls && cs <= le {
+                sc_b := fcore.max_i(0, cs - ls)
+                ec_b := fcore.min_i(ln.len, ce - ls)
+                vc0 := fcore.line_visual_col(&ln, sc_b, tab_sz)
+                $vc1 := fcore.line_visual_col(&ln, ec_b, tab_sz)
+                if ce > le { vc1 += 1 }
+                sx0 := fcore.max_i(code_x0 + 1, code_origin + vc0 * cw)
+                sx1 := fcore.min_i(code_clip_x1, code_origin + fcore.max_i(vc0 + 1, vc1) * cw)
+                if sx1 > sx0 {
+                    raster.fill_rect(sx0, ly, sx1 - sx0, ch, th.selection_bg)
+                }
+            }
+        }
+
+        // Rounded bracket match boxes
+        brk_bdr := fcore.blend_rgb(th.accent_rgb, th.muted_rgb, 110)
+        if brk_a >= ls && brk_a < le {
+            bc := fcore.line_visual_col(&ln, brk_a - ls, tab_sz)
+            bx := code_origin + bc * cw
+            if bx > code_x0 && bx + cw <= code_clip_x1 {
+                raster.fill_rounded_rect(bx, ly + 1, cw, ch - 2, hl_r, th.bracket_bg)
+                raster.draw_rounded_border(bx, ly + 1, cw, ch - 2, hl_r, brk_bdr)
+            }
+        }
+        if brk_b >= ls && brk_b < le {
+            bc := fcore.line_visual_col(&ln, brk_b - ls, tab_sz)
+            bx := code_origin + bc * cw
+            if bx > code_x0 && bx + cw <= code_clip_x1 {
+                raster.fill_rounded_rect(bx, ly + 1, cw, ch - 2, hl_r, th.bracket_bg)
+                raster.draw_rounded_border(bx, ly + 1, cw, ch - 2, hl_r, brk_bdr)
+            }
+        }
+
+        // Diagnostic anti-aliased gutter dot & squiggle
+        $line_diag_sev := -1
+        for di in 0:diags.len {
+            if diags[di].line == li + 1 && diags[di].severity > line_diag_sev {
+                line_diag_sev = diags[di].severity
+            }
+        }
+        if line_diag_sev >= ftools.DIAG_WARN {
+            dcol := fcore.sel_i(line_diag_sev >= ftools.DIAG_ERROR, th.diag_err_rgb, th.diag_warn_rgb)
+            raster.fill_circle(vp.x + 10, ly + ch / 2, 3, dcol)
+            if ln.len > 0 {
+                end_vc := fcore.line_visual_col(&ln, ln.len, tab_sz)
+                sq_x0 := fcore.max_i(code_x0 + 2, code_origin)
+                sq_x1 := fcore.min_i(code_clip_x1, code_origin + end_vc * cw)
+                if sq_x1 > sq_x0 { draw_line_squiggle(raster, sq_x0, sq_x1, ly + ch - 3, dcol) }
+            }
+        }
+
+        // Line number
+        if cfg.show_line_numbers {
+            $num_v := li + 1
+            if cfg.relative_line_numbers && !is_cur {
+                diff := li - prim_row
+                num_v = fcore.sel_i(diff < 0, -diff, diff)
+            }
+            lnum := str(num_v)
+            num_px := fonts.ui_text_width(f64(fcore.max_i(10, cfg.font_size - 2)), &lnum)
+            nx := code_x0 - 12 - num_px
+            ncol := fcore.sel_i(is_cur, th.fg_rgb, th.muted_rgb)
+            _ := fonts.draw_mono_text(raster, nx, ly + fcore.max_i(0, (ch - cfg.font_size) / 2), f64(fcore.max_i(10, cfg.font_size - 2)), ncol, fcore.sel_i(is_cur, 255, 175), is_cur, &lnum, vp.x + 2, vp.y, code_x0 - 2, vp.y + vp.h)
+        }
+
+        // Syntax-highlighted text
+        if ln.len > 0 {
+            $st := fsyn.LEX_NORMAL
+            if li < lex_states.len { st = lex_states[li] }
+            spans := fsyn.lex_line_state(doc.lang_id, &ln, $&st)
+            if spans.len == 0 {
+                _ := fonts.draw_mono_span(raster, code_origin, ly, 0, th.fg_rgb, false, &ln, tab_sz, code_x0 + 1, vp.y, code_clip_x1, vp.y + vp.h)
+            } else {
+                $prev_end := 0
+                $vcol := 0
+                for si in 0:spans.len {
+                    sp := spans[si]
+                    if sp.start > prev_end {
+                        gap_s := ln[prev_end : sp.start]
+                        vcol = fonts.draw_mono_span(raster, code_origin, ly, vcol, th.fg_rgb, false, &gap_s, tab_sz, code_x0 + 1, vp.y, code_clip_x1, vp.y + vp.h)
+                    }
+                    seg := ln[sp.start : fcore.min_i(ln.len, sp.end)]
+                    col := fsyn.token_color(sp.kind, th)
+                    vcol = fonts.draw_mono_span(raster, code_origin, ly, vcol, col, sp.bold, &seg, tab_sz, code_x0 + 1, vp.y, code_clip_x1, vp.y + vp.h)
+                    prev_end = fcore.min_i(ln.len, sp.end)
+                }
+                if prev_end < ln.len {
+                    tail := ln[prev_end : ln.len]
+                    _ := fonts.draw_mono_span(raster, code_origin, ly, vcol, th.fg_rgb, false, &tail, tab_sz, code_x0 + 1, vp.y, code_clip_x1, vp.y + vp.h)
+                }
+            }
+        }
+
+        // Cursors (all active cursors on this line)
+        if vp.focused && cursor_on {
+            for ci in 0:doc.cursors.len {
+                head := doc.cursors[ci].head
+                if head >= ls && head <= le {
+                    vc := fcore.line_visual_col(&ln, head - ls, tab_sz)
+                    cx := code_origin + vc * cw
+                    if cx >= code_x0 && cx < code_clip_x1 {
+                        if cfg.cursor_shape == fcore.CURSOR_BLOCK {
+                            raster.fill_rect_alpha(cx, ly + 1, cw, ch - 2, th.cursor_rgb, 145)
+                        } else if cfg.cursor_shape == fcore.CURSOR_UNDERLINE {
+                            raster.fill_rect(cx, ly + ch - 3, cw, 2, th.cursor_rgb)
+                        } else {
+                            raster.fill_rect(cx, ly + 1, 2, ch - 2, th.cursor_rgb)
+                        }
+                    }
+                }
+            }
+        }
+        r += 1
+    }
+
+    // Minimap
+    if mm_w > 0 {
+        render_minimap(raster, th, cfg, doc, vp.x + vp.w - mm_w, vp.y, mm_w, vp.h, scroll_y, max_vis, lex_states)
+    }
+
+    // Vertical scrollbar honoring scrollbar_style
+    if th.scrollbar_style != fcore.SCROLLBAR_HIDDEN {
+        sb_x := vp.x + vp.w - mm_w - SCROLLBAR_W
+        if th.scrollbar_style == fcore.SCROLLBAR_CLASSIC {
+            raster.fill_rect_alpha(sb_x, vp.y, SCROLLBAR_W, vp.h, th.surface_bg, 180)
+        }
+        if lc > max_vis && lc > 0 {
+            track_h := fcore.max_i(16, vp.h - 8)
+            thumb_h := fcore.clamp_i((track_h * max_vis) / lc, 24, track_h)
+            $max_sc := fcore.max_i(1, lc - max_vis)
+            if max_sc <= 0 { max_sc = 1 }
+            thumb_y := vp.y + 4 + ((track_h - thumb_h) * fcore.clamp_i(scroll_y, 0, max_sc)) / max_sc
+            thumb_col := fcore.blend_rgb(th.muted_rgb, th.canvas_bg, 125)
+            if th.scrollbar_style == fcore.SCROLLBAR_THIN {
+                raster.fill_rounded_rect(sb_x + 5, thumb_y, 3, thumb_h, 1, thumb_col)
+            } else if th.scrollbar_style == fcore.SCROLLBAR_CLASSIC {
+                raster.fill_rounded_rect(sb_x + 1, thumb_y, SCROLLBAR_W - 2, thumb_h, 2, thumb_col)
+            } else {
+                raster.fill_rounded_rect(sb_x + 2, thumb_y, SCROLLBAR_W - 4, thumb_h, 3, thumb_col)
+            }
+        }
+    }
+}

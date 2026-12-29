@@ -1,0 +1,238 @@
+@forge/core
+
+pub fn rgb_to_hsl(rgb int, out_h $&int, out_s $&int, out_l $&int) {
+    r := (rgb >> 16) & 255
+    g := (rgb >> 8) & 255
+    b := rgb & 255
+    $mx := r
+    if g > mx { mx = g }
+    if b > mx { mx = b }
+    $mn := r
+    if g < mn { mn = g }
+    if b < mn { mn = b }
+    diff := mx - mn
+    sum := mx + mn
+    l := (sum * 100 + 255) / 510
+    *out_l = clamp_i(l, 0, 100)
+    if diff <= 0 {
+        *out_h = 0
+        *out_s = 0
+        <<
+    }
+    $s_den := sum
+    if l > 50 { s_den = 510 - sum }
+    if s_den <= 0 { s_den = 1 }
+    s := (diff * 100 + s_den / 2) / s_den
+    *out_s = clamp_i(s, 0, 100)
+
+    $d := diff
+    if d <= 0 { d = 1 }
+    $h := 0
+    if mx == r {
+        $num := (g - b) * 60
+        h = num / d
+        if h < 0 { h = h + 360 }
+    } else if mx == g {
+        h = 120 + ((b - r) * 60) / d
+    } else {
+        h = 240 + ((r - g) * 60) / d
+    }
+    while h < 0 { h = h + 360 }
+    *out_h = h % 360
+}
+
+fn hsl_chan(p int, q int, t_in int) int {
+    $t := t_in
+    while t < 0 { t = t + 3600 }
+    while t >= 3600 { t = t - 3600 }
+    if t < 600 {
+        << p + ((q - p) * t + 300) / 600
+    }
+    if t < 1800 {
+        << q
+    }
+    if t < 2400 {
+        << p + ((q - p) * (2400 - t) + 300) / 600
+    }
+    << p
+}
+
+pub fn hsl_to_rgb(h_in int, s_in int, l_in int) int {
+    $h := h_in % 360
+    if h < 0 { h = h + 360 }
+    s := clamp_i(s_in, 0, 100)
+    l := clamp_i(l_in, 0, 100)
+    if s == 0 {
+        v := (l * 255 + 50) / 100
+        << rgb_pack(v, v, v)
+    }
+    // Scale channel values 0..10000 for crisp integer precision
+    sv := s * 100
+    lv := l * 100
+    $q := 0
+    if lv < 5000 {
+        q = (lv * (10000 + sv) + 5000) / 10000
+    } else {
+        q = lv + sv - (lv * sv + 5000) / 10000
+    }
+    p := 2 * lv - q
+    ht := h * 10
+    rv := hsl_chan(p, q, ht + 1200)
+    gv := hsl_chan(p, q, ht)
+    bv := hsl_chan(p, q, ht - 1200)
+    r := (rv * 255 + 5000) / 10000
+    g := (gv * 255 + 5000) / 10000
+    b := (bv * 255 + 5000) / 10000
+    << rgb_pack(r, g, b)
+}
+
+pub fn shift_hsl(rgb int, dh int, ds int, dl int) int {
+    $h := 0
+    $s := 0
+    $l := 0
+    rgb_to_hsl(rgb, $&h, $&s, $&l)
+    << hsl_to_rgb(h + dh, clamp_i(s + ds, 0, 100), clamp_i(l + dl, 0, 100))
+}
+
+fn wrap_hue(h int) int {
+    $r := h % 360
+    if r < 0 { r = r + 360 }
+    << r
+}
+
+pub fn generate_harmonized_skin(accent_rgb int, is_dark bool, label string) EditorTheme {
+    $h := 0
+    $s := 0
+    $l := 0
+    rgb_to_hsl(accent_rgb, $&h, $&s, $&l)
+    acc_s := clamp_i(max_i(s, 55), 55, 92)
+    acc_l := sel_i(is_dark, clamp_i(l, 52, 68), clamp_i(l, 36, 48))
+    acc := hsl_to_rgb(h, acc_s, acc_l)
+    clean_lbl := sel_s(label.len > 0, label + "", "Harmonized")
+
+    if is_dark {
+        << EditorTheme{
+            is_dark: true,
+            name: sanitize_skin_id(&clean_lbl),
+            label: clean_lbl,
+            author: "Harmonized",
+            corner_radius: 8,
+            tab_style: TAB_STYLE_PILL,
+            density: DENSITY_NORMAL,
+            border_contrast: BORDER_NORMAL,
+            active_line_style: ACTIVE_LINE_FULL,
+            is_custom: true,
+            bg_style: BG_SOLID,
+            bg_gradient_end: hsl_to_rgb(wrap_hue(h + 24), 24, 11),
+            bg_strength: 38,
+            bg_image: "",
+            scrollbar_style: SCROLLBAR_PILL,
+            gutter_style: GUTTER_NORMAL,
+            mono_font: "",
+            ui_font: "",
+            canvas_bg: hsl_to_rgb(h, 16, 6),
+            surface_bg: hsl_to_rgb(h, 15, 9),
+            elevated_bg: hsl_to_rgb(h, 15, 13),
+            gutter_bg: hsl_to_rgb(h, 16, 7),
+            cur_line_bg: hsl_to_rgb(h, 18, 12),
+            border_rgb: hsl_to_rgb(h, 16, 21),
+            fg_rgb: hsl_to_rgb(h, 12, 93),
+            muted_rgb: hsl_to_rgb(h, 12, 60),
+            cursor_rgb: hsl_to_rgb(h, acc_s, min_i(74, acc_l + 6)),
+            selection_bg: hsl_to_rgb(h, 30, 24),
+            accent_rgb: acc,
+            indent_guide_rgb: hsl_to_rgb(h, 14, 15),
+            match_bg: hsl_to_rgb(44, 48, 22),
+            cur_match_bg: hsl_to_rgb(38, 72, 34),
+            bracket_bg: hsl_to_rgb(wrap_hue(h + 180), 26, 22),
+            diag_err_rgb: 0xFB7185,
+            diag_warn_rgb: 0xFBBF24,
+            diag_ok_rgb: 0x34D399,
+            tok_kw: hsl_to_rgb(h, clamp_i(acc_s, 62, 90), 68),
+            tok_type: hsl_to_rgb(wrap_hue(h + 150), 68, 66),
+            tok_fn: hsl_to_rgb(wrap_hue(h + 240), 72, 74),
+            tok_str: hsl_to_rgb(wrap_hue(h + 110), 58, 64),
+            tok_num: hsl_to_rgb(wrap_hue(h + 35), 76, 68),
+            tok_cmt: hsl_to_rgb(h, 12, 48),
+            tok_op: hsl_to_rgb(wrap_hue(h + 45), 74, 66),
+            tok_own: hsl_to_rgb(wrap_hue(h + 310), 70, 70),
+            tok_anno: hsl_to_rgb(wrap_hue(h + 195), 70, 68),
+            tok_mod: hsl_to_rgb(wrap_hue(h + 165), 68, 68),
+            tok_punc: hsl_to_rgb(h, 12, 64),
+            tok_heading: hsl_to_rgb(h, clamp_i(acc_s, 62, 90), 68),
+            tok_key: hsl_to_rgb(wrap_hue(h + 170), 64, 70)
+        }
+    }
+
+    << EditorTheme{
+        is_dark: false,
+        name: sanitize_skin_id(&clean_lbl),
+        label: clean_lbl,
+        author: "Harmonized",
+        corner_radius: 8,
+        tab_style: TAB_STYLE_PILL,
+        density: DENSITY_NORMAL,
+        border_contrast: BORDER_NORMAL,
+        active_line_style: ACTIVE_LINE_FULL,
+        is_custom: true,
+        bg_style: BG_SOLID,
+        bg_gradient_end: hsl_to_rgb(wrap_hue(h + 28), 28, 94),
+        bg_strength: 38,
+        bg_image: "",
+        scrollbar_style: SCROLLBAR_PILL,
+        gutter_style: GUTTER_NORMAL,
+        mono_font: "",
+        ui_font: "",
+        canvas_bg: hsl_to_rgb(h, 24, 98),
+        surface_bg: hsl_to_rgb(h, 22, 95),
+        elevated_bg: hsl_to_rgb(h, 20, 92),
+        gutter_bg: hsl_to_rgb(h, 24, 96),
+        cur_line_bg: hsl_to_rgb(h, 24, 93),
+        border_rgb: hsl_to_rgb(h, 18, 82),
+        fg_rgb: hsl_to_rgb(h, 18, 13),
+        muted_rgb: hsl_to_rgb(h, 12, 42),
+        cursor_rgb: acc,
+        selection_bg: hsl_to_rgb(h, 52, 86),
+        accent_rgb: acc,
+        indent_guide_rgb: hsl_to_rgb(h, 16, 88),
+        match_bg: 0xFEF08A,
+        cur_match_bg: 0xF59E0B,
+        bracket_bg: hsl_to_rgb(wrap_hue(h + 180), 42, 88),
+        diag_err_rgb: 0xBE123C,
+        diag_warn_rgb: 0xB45309,
+        diag_ok_rgb: 0x047857,
+        tok_kw: hsl_to_rgb(h, clamp_i(acc_s, 62, 88), 38),
+        tok_type: hsl_to_rgb(wrap_hue(h + 150), 70, 30),
+        tok_fn: hsl_to_rgb(wrap_hue(h + 240), 66, 40),
+        tok_str: hsl_to_rgb(wrap_hue(h + 110), 62, 28),
+        tok_num: hsl_to_rgb(wrap_hue(h + 35), 78, 34),
+        tok_cmt: hsl_to_rgb(h, 10, 48),
+        tok_op: hsl_to_rgb(wrap_hue(h + 45), 72, 34),
+        tok_own: hsl_to_rgb(wrap_hue(h + 310), 68, 36),
+        tok_anno: hsl_to_rgb(wrap_hue(h + 195), 72, 34),
+        tok_mod: hsl_to_rgb(wrap_hue(h + 165), 68, 32),
+        tok_punc: hsl_to_rgb(h, 12, 36),
+        tok_heading: hsl_to_rgb(h, clamp_i(acc_s, 62, 88), 38),
+        tok_key: hsl_to_rgb(wrap_hue(h + 170), 68, 32)
+    }
+}
+
+pub fn invert_skin_mode(src &EditorTheme) EditorTheme {
+    $t := generate_harmonized_skin(src.accent_rgb, !src.is_dark, src.label + "")
+    t.name = src.name + ""
+    t.author = src.author + ""
+    t.corner_radius = src.corner_radius
+    t.tab_style = src.tab_style
+    t.density = src.density
+    t.border_contrast = src.border_contrast
+    t.active_line_style = src.active_line_style
+    t.bg_style = src.bg_style
+    t.bg_strength = src.bg_strength
+    t.bg_image = src.bg_image + ""
+    t.scrollbar_style = src.scrollbar_style
+    t.gutter_style = src.gutter_style
+    t.mono_font = src.mono_font + ""
+    t.ui_font = src.ui_font + ""
+    t.is_custom = src.is_custom
+    << t
+}

@@ -1,0 +1,335 @@
+@forge/syntax
+
+fcore #forge/core
+ftext #forge/text
+
+pub const LANG_PLAIN = 0
+pub const LANG_XU = 1
+pub const LANG_XUN = 2
+pub const LANG_C = 3
+pub const LANG_CPP = 4
+pub const LANG_RUST = 5
+pub const LANG_GO = 6
+pub const LANG_ZIG = 7
+pub const LANG_PYTHON = 8
+pub const LANG_JS = 9
+pub const LANG_TS = 10
+pub const LANG_JAVA = 11
+pub const LANG_KOTLIN = 12
+pub const LANG_CSHARP = 13
+pub const LANG_SWIFT = 14
+pub const LANG_JSON = 15
+pub const LANG_YAML = 16
+pub const LANG_TOML = 17
+pub const LANG_MARKDOWN = 18
+pub const LANG_HTML = 19
+pub const LANG_CSS = 20
+pub const LANG_SQL = 21
+pub const LANG_SHELL = 22
+pub const LANG_MAKEFILE = 23
+pub const LANG_LUA = 24
+pub const LANG_RUBY = 25
+pub const LANG_PHP = 26
+pub const LANG_DOCKERFILE = 27
+pub const LANG_DIFF = 28
+pub const LANG_ASM = 29
+pub const LANG_GLSL = 30
+
+pub const LEX_NORMAL = 0
+pub const LEX_BLK_CMT = 1
+pub const LEX_HTML_CMT = 2
+pub const LEX_PY_DQ3 = 3
+pub const LEX_PY_SQ3 = 4
+pub const LEX_LUA_CMT = 5
+pub const LEX_BACKTICK = 6
+pub const LEX_MD_FENCE_BASE = 100
+
+pub const TOK_NORMAL = 0
+pub const TOK_KW = 1
+pub const TOK_TYPE = 2
+pub const TOK_FN = 3
+pub const TOK_STR = 4
+pub const TOK_NUM = 5
+pub const TOK_CMT = 6
+pub const TOK_OP = 7
+pub const TOK_OWN = 8
+pub const TOK_ANNO = 9
+pub const TOK_MOD = 10
+pub const TOK_PUNC = 11
+pub const TOK_HEADING = 12
+pub const TOK_KEY = 13
+
+pub struct TokenSpan {
+    pub start int
+    pub end int
+    pub kind int
+    pub bold bool
+}
+
+pub fn detect_language(path &string) int {
+    b_raw := fcore.path_basename(path)
+    base := fcore.to_lower_ascii(&b_raw)
+    if base == "makefile" || base == "gnumakefile" || base == "cmakelists.txt" { << LANG_MAKEFILE }
+    if base == "dockerfile" || fcore.starts_with(&base, "dockerfile.") { << LANG_DOCKERFILE }
+    if base == ".bashrc" || base == ".zshrc" || base == ".bash_profile" || base == ".profile" || base == ".env" { << LANG_SHELL }
+    if base == "gemfile" || base == "rakefile" { << LANG_RUBY }
+    if base == ".gitignore" || base == ".dockerignore" { << LANG_SHELL }
+
+    ext := fcore.path_ext(path)
+    if ext == ".xu" { << LANG_XU }
+    if ext == ".xun" { << LANG_XUN }
+    if ext == ".toml" || ext == ".ini" || ext == ".cfg" || ext == ".conf" { << LANG_TOML }
+    if ext == ".c" || ext == ".h" || ext == ".m" { << LANG_C }
+    if ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".hpp" || ext == ".hh" || ext == ".hxx" || ext == ".mm" { << LANG_CPP }
+    if ext == ".rs" { << LANG_RUST }
+    if ext == ".go" { << LANG_GO }
+    if ext == ".zig" { << LANG_ZIG }
+    if ext == ".py" || ext == ".pyw" || ext == ".pyi" { << LANG_PYTHON }
+    if ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs" { << LANG_JS }
+    if ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts" { << LANG_TS }
+    if ext == ".java" { << LANG_JAVA }
+    if ext == ".kt" || ext == ".kts" { << LANG_KOTLIN }
+    if ext == ".cs" { << LANG_CSHARP }
+    if ext == ".swift" { << LANG_SWIFT }
+    if ext == ".json" || ext == ".jsonc" || ext == ".jsonl" { << LANG_JSON }
+    if ext == ".yaml" || ext == ".yml" { << LANG_YAML }
+    if ext == ".md" || ext == ".markdown" || ext == ".mdx" { << LANG_MARKDOWN }
+    if ext == ".html" || ext == ".htm" || ext == ".xml" || ext == ".svg" || ext == ".xhtml" || ext == ".plist" || ext == ".vue" || ext == ".svelte" { << LANG_HTML }
+    if ext == ".css" || ext == ".scss" || ext == ".sass" || ext == ".less" { << LANG_CSS }
+    if ext == ".sql" || ext == ".ddl" || ext == ".dml" { << LANG_SQL }
+    if ext == ".sh" || ext == ".bash" || ext == ".zsh" || ext == ".fish" || ext == ".xush" || ext == ".env" { << LANG_SHELL }
+    if ext == ".mk" || ext == ".cmake" { << LANG_MAKEFILE }
+    if ext == ".lua" { << LANG_LUA }
+    if ext == ".rb" || ext == ".gemspec" || ext == ".rake" { << LANG_RUBY }
+    if ext == ".php" || ext == ".phtml" { << LANG_PHP }
+    if ext == ".diff" || ext == ".patch" { << LANG_DIFF }
+    if ext == ".s" || ext == ".asm" { << LANG_ASM }
+    if ext == ".glsl" || ext == ".vert" || ext == ".frag" || ext == ".comp" || ext == ".geom" || ext == ".wgsl" || ext == ".metal" || ext == ".hlsl" || ext == ".gdshader" { << LANG_GLSL }
+    << LANG_PLAIN
+}
+
+pub fn detect_language_with_head(path &string, first_line &string) int {
+    lid := detect_language(path)
+    if lid != LANG_PLAIN || first_line.len == 0 { << lid }
+    low := fcore.to_lower_ascii(first_line)
+    if fcore.starts_with(&low, "#!") {
+        if fcore.index_of(&low, "python", 0) >= 0 { << LANG_PYTHON }
+        if fcore.index_of(&low, "bash", 0) >= 0 || fcore.index_of(&low, "zsh", 0) >= 0 || fcore.index_of(&low, "fish", 0) >= 0 || fcore.index_of(&low, "/sh", 0) >= 0 || fcore.index_of(&low, " sh", 0) >= 0 { << LANG_SHELL }
+        if fcore.index_of(&low, "node", 0) >= 0 || fcore.index_of(&low, "deno", 0) >= 0 || fcore.index_of(&low, "bun", 0) >= 0 { << LANG_JS }
+        if fcore.index_of(&low, "ruby", 0) >= 0 { << LANG_RUBY }
+        if fcore.index_of(&low, "lua", 0) >= 0 { << LANG_LUA }
+        if fcore.index_of(&low, "php", 0) >= 0 { << LANG_PHP }
+        if fcore.index_of(&low, "xu", 0) >= 0 { << LANG_XU }
+    }
+    if fcore.starts_with(&low, "<?php") { << LANG_PHP }
+    if fcore.starts_with(&low, "<!doctype") || fcore.starts_with(&low, "<html") || fcore.starts_with(&low, "<?xml") || fcore.starts_with(&low, "<svg") { << LANG_HTML }
+    if fcore.starts_with(&low, "diff --git") { << LANG_DIFF }
+    << LANG_PLAIN
+}
+
+pub fn parse_language_name(name &string) int {
+    low := fcore.to_lower_ascii(name)
+    if low == "xu" { << LANG_XU }
+    if low == "xun" { << LANG_XUN }
+    if low == "c" { << LANG_C }
+    if low == "cpp" || low == "c++" || low == "cxx" || low == "cc" || low == "hpp" { << LANG_CPP }
+    if low == "rust" || low == "rs" { << LANG_RUST }
+    if low == "go" || low == "golang" { << LANG_GO }
+    if low == "zig" { << LANG_ZIG }
+    if low == "python" || low == "py" || low == "python3" { << LANG_PYTHON }
+    if low == "js" || low == "javascript" || low == "jsx" || low == "node" { << LANG_JS }
+    if low == "ts" || low == "typescript" || low == "tsx" { << LANG_TS }
+    if low == "java" { << LANG_JAVA }
+    if low == "kotlin" || low == "kt" { << LANG_KOTLIN }
+    if low == "csharp" || low == "cs" || low == "c#" { << LANG_CSHARP }
+    if low == "swift" { << LANG_SWIFT }
+    if low == "json" || low == "jsonc" || low == "jsonl" { << LANG_JSON }
+    if low == "yaml" || low == "yml" { << LANG_YAML }
+    if low == "toml" || low == "ini" || low == "cfg" { << LANG_TOML }
+    if low == "md" || low == "markdown" || low == "mdx" { << LANG_MARKDOWN }
+    if low == "html" || low == "xml" || low == "svg" || low == "htm" || low == "vue" || low == "svelte" { << LANG_HTML }
+    if low == "css" || low == "scss" || low == "sass" || low == "less" { << LANG_CSS }
+    if low == "sql" || low == "postgres" || low == "sqlite" { << LANG_SQL }
+    if low == "sh" || low == "bash" || low == "zsh" || low == "shell" || low == "fish" || low == "xush" { << LANG_SHELL }
+    if low == "make" || low == "makefile" || low == "cmake" { << LANG_MAKEFILE }
+    if low == "lua" { << LANG_LUA }
+    if low == "ruby" || low == "rb" { << LANG_RUBY }
+    if low == "php" { << LANG_PHP }
+    if low == "docker" || low == "dockerfile" { << LANG_DOCKERFILE }
+    if low == "diff" || low == "patch" { << LANG_DIFF }
+    if low == "asm" || low == "assembly" || low == "s" || low == "nasm" { << LANG_ASM }
+    if low == "glsl" || low == "wgsl" || low == "metal" || low == "hlsl" || low == "gdshader" || low == "shader" { << LANG_GLSL }
+    << LANG_PLAIN
+}
+
+pub fn language_name(lang_id int) string {
+    if lang_id == LANG_XU { << "Xu" }
+    if lang_id == LANG_XUN { << "XUN" }
+    if lang_id == LANG_C { << "C" }
+    if lang_id == LANG_CPP { << "C++" }
+    if lang_id == LANG_RUST { << "Rust" }
+    if lang_id == LANG_GO { << "Go" }
+    if lang_id == LANG_ZIG { << "Zig" }
+    if lang_id == LANG_PYTHON { << "Python" }
+    if lang_id == LANG_JS { << "JavaScript" }
+    if lang_id == LANG_TS { << "TypeScript" }
+    if lang_id == LANG_JAVA { << "Java" }
+    if lang_id == LANG_KOTLIN { << "Kotlin" }
+    if lang_id == LANG_CSHARP { << "C#" }
+    if lang_id == LANG_SWIFT { << "Swift" }
+    if lang_id == LANG_JSON { << "JSON" }
+    if lang_id == LANG_YAML { << "YAML" }
+    if lang_id == LANG_TOML { << "TOML" }
+    if lang_id == LANG_MARKDOWN { << "Markdown" }
+    if lang_id == LANG_HTML { << "HTML/XML" }
+    if lang_id == LANG_CSS { << "CSS" }
+    if lang_id == LANG_SQL { << "SQL" }
+    if lang_id == LANG_SHELL { << "Shell" }
+    if lang_id == LANG_MAKEFILE { << "Makefile" }
+    if lang_id == LANG_LUA { << "Lua" }
+    if lang_id == LANG_RUBY { << "Ruby" }
+    if lang_id == LANG_PHP { << "PHP" }
+    if lang_id == LANG_DOCKERFILE { << "Dockerfile" }
+    if lang_id == LANG_DIFF { << "Diff" }
+    if lang_id == LANG_ASM { << "Assembly" }
+    if lang_id == LANG_GLSL { << "GLSL/WGSL" }
+    << "Plain Text"
+}
+
+pub fn language_comment_prefix(lang_id int) string {
+    if lang_id == LANG_XU || lang_id == LANG_C || lang_id == LANG_CPP || lang_id == LANG_RUST ||
+       lang_id == LANG_GO || lang_id == LANG_ZIG || lang_id == LANG_JS || lang_id == LANG_TS ||
+       lang_id == LANG_JAVA || lang_id == LANG_KOTLIN || lang_id == LANG_CSHARP || lang_id == LANG_SWIFT ||
+       lang_id == LANG_CSS || lang_id == LANG_PHP || lang_id == LANG_GLSL || lang_id == LANG_JSON {
+        << "//"
+    }
+    if lang_id == LANG_PYTHON || lang_id == LANG_SHELL || lang_id == LANG_XUN || lang_id == LANG_TOML ||
+       lang_id == LANG_YAML || lang_id == LANG_MAKEFILE || lang_id == LANG_RUBY || lang_id == LANG_DOCKERFILE {
+        << "#"
+    }
+    if lang_id == LANG_SQL || lang_id == LANG_LUA { << "--" }
+    if lang_id == LANG_ASM { << ";" }
+    << ""
+}
+
+pub fn language_tracks_multiline(lang_id int) bool {
+    << lang_id == LANG_XU || lang_id == LANG_C || lang_id == LANG_CPP || lang_id == LANG_RUST ||
+       lang_id == LANG_GO || lang_id == LANG_JS || lang_id == LANG_TS || lang_id == LANG_JAVA ||
+       lang_id == LANG_KOTLIN || lang_id == LANG_CSHARP || lang_id == LANG_SWIFT || lang_id == LANG_PYTHON ||
+       lang_id == LANG_HTML || lang_id == LANG_CSS || lang_id == LANG_SQL || lang_id == LANG_LUA ||
+       lang_id == LANG_PHP || lang_id == LANG_JSON || lang_id == LANG_MARKDOWN || lang_id == LANG_GLSL
+}
+
+pub fn token_color(kind int, th &fcore.EditorTheme) int {
+    if kind == TOK_KW { << th.tok_kw }
+    if kind == TOK_TYPE { << th.tok_type }
+    if kind == TOK_FN { << th.tok_fn }
+    if kind == TOK_STR { << th.tok_str }
+    if kind == TOK_NUM { << th.tok_num }
+    if kind == TOK_CMT { << th.tok_cmt }
+    if kind == TOK_OP { << th.tok_op }
+    if kind == TOK_OWN { << th.tok_own }
+    if kind == TOK_ANNO { << th.tok_anno }
+    if kind == TOK_MOD { << th.tok_mod }
+    if kind == TOK_PUNC { << th.tok_punc }
+    if kind == TOK_HEADING { << th.tok_heading }
+    if kind == TOK_KEY { << th.tok_key }
+    << th.fg_rgb
+}
+
+fn is_open_bracket(c int) bool { << c == 40 || c == 91 || c == 123 }
+fn is_close_bracket(c int) bool { << c == 41 || c == 93 || c == 125 }
+
+fn matching_pair(c int) int {
+    if c == 40 { << 41 }
+    if c == 41 { << 40 }
+    if c == 91 { << 93 }
+    if c == 93 { << 91 }
+    if c == 123 { << 125 }
+    if c == 125 { << 123 }
+    << 0
+}
+
+pub fn find_matching_bracket(doc &ftext.TextDocument, offset int) int {
+    n := doc.table.total_len
+    if n == 0 { << -1 }
+    $pos := -1
+    $ch := 0
+    if offset >= 0 && offset < n {
+        s := doc.table.slice(offset, offset + 1)
+        if s.len == 1 {
+            c := s[0] & 255
+            if is_open_bracket(c) || is_close_bracket(c) {
+                pos = offset
+                ch = c
+            }
+        }
+    }
+    if pos < 0 && offset > 0 && offset <= n {
+        s := doc.table.slice(offset - 1, offset)
+        if s.len == 1 {
+            c := s[0] & 255
+            if is_open_bracket(c) || is_close_bracket(c) {
+                pos = offset - 1
+                ch = c
+            }
+        }
+    }
+    if pos < 0 { << -1 }
+    target := matching_pair(ch)
+    forward := is_open_bracket(ch)
+    hash_cmt := language_comment_prefix(doc.lang_id) == "#"
+    limit := 16384
+    if forward {
+        end_p := fcore.min_i(n, pos + limit)
+        buf := doc.table.slice(pos, end_p)
+        $depth := 0
+        $in_str := false
+        $in_cmt := false
+        $i := 0
+        while i < buf.len {
+            b := buf[i] & 255
+            if in_cmt {
+                if b == 10 { in_cmt = false }
+                i += 1
+                ->
+            }
+            if in_str {
+                if b == 92 && i + 1 < buf.len {
+                    i += 2
+                    ->
+                }
+                if b == 34 { in_str = false }
+                i += 1
+                ->
+            }
+            if (b == 47 && i + 1 < buf.len && (buf[i + 1] & 255) == 47) || (hash_cmt && b == 35) {
+                in_cmt = true
+                i += 1
+                ->
+            }
+            if b == 34 { in_str = true }
+            else if b == ch { depth += 1 }
+            else if b == target {
+                depth -= 1
+                if depth == 0 { << pos + i }
+            }
+            i += 1
+        }
+        << -1
+    }
+    start_p := fcore.max_i(0, pos - limit + 1)
+    buf := doc.table.slice(start_p, pos + 1)
+    $depth := 0
+    $i := buf.len - 1
+    while i >= 0 {
+        b := buf[i] & 255
+        if b == ch { depth += 1 }
+        else if b == target {
+            depth -= 1
+            if depth == 0 { << start_p + i }
+        }
+        i -= 1
+    }
+    << -1
+}

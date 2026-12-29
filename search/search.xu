@@ -1,0 +1,158 @@
+@forge/search
+
+fcore #forge/core
+plat #forge/platform
+ftext #forge/text
+#strings
+
+pub struct SearchOptions {
+    pub case_sensitive bool
+    pub whole_word bool
+}
+
+pub struct SearchMatch {
+    pub line int
+    pub start_col int
+    pub end_col int
+    pub byte_start int
+    pub byte_end int
+}
+
+pub struct WorkspaceHit {
+    pub path string
+    pub line int
+    pub col int
+    pub preview string
+}
+
+fn is_whole_word_match(hay &string, pos int, mlen int) bool {
+    if pos > 0 && fcore.is_word_byte((*hay)[pos - 1] & 255) { << false }
+    if pos + mlen < hay.len && fcore.is_word_byte((*hay)[pos + mlen] & 255) { << false }
+    << true
+}
+
+pub fn find_all_matches(doc &ftext.TextDocument, query &string, opts &SearchOptions) []SearchMatch {
+    $out := []SearchMatch{}
+    if query.len == 0 { << out }
+    needle := fcore.sel_s(opts.case_sensitive, *query + "", fcore.to_lower_ascii(query))
+    lc := doc.table.line_count()
+    $row_start := 0
+    for r in 0:lc {
+        $ls := 0
+        $le := 0
+        doc.table.line_bounds(r, $&ls, $&le)
+        ln := doc.table.slice(ls, le)
+        hay := fcore.sel_s(opts.case_sensitive, ln + "", fcore.to_lower_ascii(&ln))
+        $pos := 0
+        while pos + needle.len <= hay.len {
+            hit := fcore.index_of(&hay, needle + "", pos)
+            if hit < 0 { <- }
+            if !opts.whole_word || is_whole_word_match(&ln, hit, needle.len) {
+                out.push(SearchMatch{
+                    line: r,
+                    start_col: hit,
+                    end_col: hit + needle.len,
+                    byte_start: ls + hit,
+                    byte_end: ls + hit + needle.len
+                })
+                if out.len >= 4096 { << out }
+            }
+            pos = hit + fcore.max_i(1, needle.len)
+        }
+        row_start = le + 1
+    }
+    _ := row_start
+    << out
+}
+
+pub fn find_next_index(matches &[]SearchMatch, from_offset int) int {
+    if matches.len == 0 { << -1 }
+    for i in 0:matches.len {
+        if matches[i].byte_start >= from_offset { << i }
+    }
+    << 0
+}
+
+pub fn find_prev_index(matches &[]SearchMatch, from_offset int) int {
+    if matches.len == 0 { << -1 }
+    $i := matches.len - 1
+    while i >= 0 {
+        if matches[i].byte_start < from_offset { << i }
+        i -= 1
+    }
+    << matches.len - 1
+}
+
+pub fn replace_all_text(
+    doc $&ftext.TextDocument,
+    query &string,
+    replacement &string,
+    opts &SearchOptions
+) int {
+    if doc.read_only || query.len == 0 { << 0 }
+    matches := find_all_matches(doc, query, opts)
+    if matches.len == 0 { << 0 }
+    raw := doc.table.slice(0, doc.table.total_len)
+    $out := ""
+    $prev := 0
+    for i in 0:matches.len {
+        m := matches[i]
+        out.push_str(raw[prev : m.byte_start])
+        out.push_str(*replacement)
+        prev = m.byte_end
+    }
+    out.push_str(raw[prev : raw.len])
+    _ := doc.replace_whole_text(&out)
+    << matches.len
+}
+
+fn search_dir_recursive(
+    dir &string,
+    needle &string,
+    opts &SearchOptions,
+    depth int,
+    max_hits int,
+    out $&[]WorkspaceHit
+) {
+    if depth > 5 || out.len >= max_hits { << }
+    ents := plat.fs_list_dir(dir)
+    for i in 0:ents.len {
+        if out.len >= max_hits { <- }
+        nm := ents[i].name
+        if fcore.is_sensitive_path_hidden(&nm) { -> }
+        full := plat.plat_join_path(dir, &nm)
+        if ents[i].is_dir {
+            search_dir_recursive(&full, needle, opts, depth + 1, max_hits, out)
+            ->
+        }
+        if ents[i].size > 524288 { -> }
+        body := plat.try_read(full + "", "")
+        if body.len == 0 || fcore.index_of_byte(&body, 0, 0) >= 0 { -> }
+        lines := strings.split(&body, "\n")
+        for li in 0:lines.len {
+            if out.len >= max_hits { <- }
+            ln := lines[li]
+            hay := fcore.sel_s(opts.case_sensitive, ln + "", fcore.to_lower_ascii(&ln))
+            hit := fcore.index_of(&hay, *needle + "", 0)
+            if hit >= 0 && (!opts.whole_word || is_whole_word_match(&ln, hit, needle.len)) {
+                tr := strings.trim_space(&ln)
+                $prev_s := tr
+                if prev_s.len > 80 { prev_s = prev_s[0:80] }
+                out.push(WorkspaceHit{path: full + "", line: li + 1, col: hit + 1, preview: prev_s})
+            }
+        }
+    }
+}
+
+pub fn search_workspace(
+    root_dir &string,
+    query &string,
+    opts &SearchOptions,
+    max_hits int
+) []WorkspaceHit {
+    $out := []WorkspaceHit{}
+    if root_dir.len == 0 || query.len == 0 || max_hits <= 0 { << out }
+    needle := fcore.sel_s(opts.case_sensitive, *query + "", fcore.to_lower_ascii(query))
+    search_dir_recursive(root_dir, &needle, opts, 0, max_hits, $&out)
+    << out
+}

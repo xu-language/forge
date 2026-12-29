@@ -1,0 +1,197 @@
+@main
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+frend #forge/render
+fapp #forge/app
+
+struct Suite {
+    passed int
+    failed int
+}
+
+fn (s $&Suite) check(cond bool, msg string) {
+    if cond { s.passed += 1 }
+    else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn main() {
+    $s := Suite{passed: 0, failed: 0}
+    cfg := fcore.config_default()
+    $fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, false)
+    $app := fapp.app_new(1280, 800, cfg, ".")
+    app.open_file("main.xu", 1, 1, &fonts)
+    app.open_file("config.xun", 1, 1, &fonts)
+    s.check(app.panes.len == 2, "two tabs opened")
+    s.check(app.active_pane_index() == 1, "active tab switched to config.xun")
+
+    // Palette fuzzy search & execute
+    acts := fapp.filter_palette_actions(&"drac")
+    s.check(acts.len >= 1 && acts[0].id == "theme:dracula", "fuzzy palette finds dracula theme")
+    drac_id := "theme:dracula"
+    fapp.execute_palette_action($&app, &drac_id)
+    s.check(app.theme.name == "dracula", "palette executes theme switch")
+
+    // Quick Open fuzzy filter
+    wfiles := fapp.filter_workspace_files(&app.workspace_files, &"piece")
+    s.check(wfiles.len >= 1, "quick open finds piece_table.xu")
+
+    // Render hash progression across states
+    $raster := plat.sw_raster_new(1280, 800)
+    app.render($&raster, $&fonts)
+    h1 := raster.pixel_sample_hash()
+
+    app.toggle_split()
+    app.render($&raster, $&fonts)
+    h2 := raster.pixel_sample_hash()
+    s.check(app.split_open && h1 != h2, "split view changes rendered frame")
+
+    app.prefs_open = true
+    app.prefs_tab = 0
+    app.render($&raster, $&fonts)
+    h_studio := raster.pixel_sample_hash()
+    s.check(h_studio != h2, "skin studio tab changes rendered frame")
+
+    app.prefs_tab = 1
+    app.render($&raster, $&fonts)
+    h3 := raster.pixel_sample_hash()
+    s.check(h3 != h2 && h3 != h_studio, "editor settings tab distinct from skin studio")
+
+    app.prefs_open = false
+    app.palette_open = true
+    app.render($&raster, $&fonts)
+    h4 := raster.pixel_sample_hash()
+    s.check(h4 != h3, "command palette changes rendered frame")
+
+    app.palette_open = false
+    app.set_theme_by_name("paper-light")
+    app.render($&raster, $&fonts)
+    h5 := raster.pixel_sample_hash()
+    s.check(h5 != h1 && h5 != h4, "paper-light theme changes rendered frame")
+
+    // Skin discovery, custom .skin.xun loading, live slot mutation, tab style & hot-reload
+    s.check(app.skins.len >= 13, "discovers 10 built-in + 3 sample custom skins")
+    s.check(app.apply_skin_by_id_or_path("skins/sakura-glass.skin.xun"), "loads sakura-glass.skin.xun")
+    s.check(app.theme.is_custom && app.theme.canvas_bg == 0xFFF9FB && !app.theme.is_dark, "sakura-glass palette applied")
+    app.render($&raster, $&fonts)
+    h_sakura := raster.pixel_sample_hash()
+    s.check(h_sakura != h5, "sakura-glass changes rendered frame")
+
+    app.set_skin_slot_rgb(fcore.SKIN_SLOT_ACCENT, 0x10B981)
+    s.check(app.theme.accent_rgb == 0x10B981, "live accent slot mutation")
+    app.cfg.skin_ov.tab_style = fcore.TAB_STYLE_FLAT
+    app.cfg.skin_ov.corner_radius = 12
+    app.refresh_effective_theme()
+    app.render($&raster, $&fonts)
+    h_mut := raster.pixel_sample_hash()
+    s.check(h_mut != h_sakura, "slot & tab style override updates frame")
+
+    // Lock geometry mix-and-match across skin switches
+    app.cfg.lock_skin_geometry = true
+    _ := app.apply_skin_by_id_or_path("nord")
+    s.check(app.theme.name == "nord" && app.theme.corner_radius == 12 && app.theme.tab_style == fcore.TAB_STYLE_FLAT, "lock_skin_geometry keeps radius & tab style")
+    app.cfg.lock_skin_geometry = false
+
+    // Harmonize, Invert, and Undo/Redo
+    prev_bg := app.theme.canvas_bg
+    app.harmonize_from_accent()
+    harm_bg := app.theme.canvas_bg
+    s.check(app.undo_skin_edit() && app.theme.canvas_bg == prev_bg, "undo restores pre-harmonize skin")
+    s.check(app.redo_skin_edit() && app.theme.canvas_bg == harm_bg, "redo reapplies harmonized skin")
+    was_dark := app.theme.is_dark
+    app.invert_active_skin()
+    s.check(app.theme.is_dark != was_dark, "invert flips skin polarity")
+
+    // Docked Studio reflow, Right Sidebar, and 3 Studio sub-tabs
+    app.split_open = false
+    app.focused_side = 0
+    app.prefs_open = false
+    app.layout(1280, 800)
+    w_undocked := app.panes[app.active_pane_index()].viewport.w
+    app.prefs_open = true
+    app.prefs_tab = 0
+    app.cfg.studio_docked = true
+    app.layout(1280, 800)
+    w_docked := app.panes[app.active_pane_index()].viewport.w
+    s.check(w_docked == w_undocked - 424, "docked studio reflows editor viewport")
+
+    app.skin_subtab = 0
+    app.render($&raster, $&fonts)
+    h_st0 := raster.pixel_sample_hash()
+    app.skin_subtab = 1
+    app.render($&raster, $&fonts)
+    h_st1 := raster.pixel_sample_hash()
+    app.skin_subtab = 2
+    app.render($&raster, $&fonts)
+    h_st2 := raster.pixel_sample_hash()
+    s.check(h_st0 != h_st1 && h_st1 != h_st2, "all 3 skin studio sub-tabs render distinctly")
+
+    app.prefs_open = false
+    app.cfg.sidebar_right = true
+    app.cfg.chrome_style = fcore.CHROME_COMPACT
+    app.layout(1280, 800)
+    s.check(app.editor_origin_x() == 0 && app.sidebar_origin_x() > 900, "right sidebar places editor at x=0")
+
+    // Backdrop hash check (dots vs gradient)
+    app.cfg.skin_ov.bg_style = fcore.BG_GRADIENT
+    app.refresh_effective_theme()
+    app.render($&raster, $&fonts)
+    h_grad := raster.pixel_sample_hash()
+    app.cfg.skin_ov.bg_style = fcore.BG_DOTS
+    app.refresh_effective_theme()
+    app.render($&raster, $&fonts)
+    h_dots := raster.pixel_sample_hash()
+    s.check(h_grad != h_dots, "gradient vs dots backdrop changes frame")
+
+    hr_raw := "name = \"Sakura Live\"\nmode = \"light\"\ncanvas_bg = \"#FFF0F5\"\naccent_rgb = \"#7C3AED\"\n"
+    hr_path := "skins/sakura-glass.skin.xun"
+    app.hot_reload_skin_file(&hr_path, &hr_raw)
+    s.check(app.theme.accent_rgb == 0x7C3AED && app.theme.label == "Sakura Live", "hot reload updates active skin live")
+
+    // Language switching via Command Palette
+    lang_py := "lang:python"
+    fapp.execute_palette_action($&app, &lang_py)
+    s.check(app.panes[app.active_pane_index()].doc.lang_id == 8, "palette switches syntax to Python")
+    lang_rs := "lang:rust"
+    fapp.execute_palette_action($&app, &lang_rs)
+    s.check(app.panes[app.active_pane_index()].doc.lang_id == 5, "palette switches syntax to Rust")
+
+    // Keyboard input routes to document
+    s.check(app.handle_text_input(&"// note", &fonts), "text input accepted")
+    s.check(app.panes[app.active_pane_index()].doc.dirty, "typing marks tab dirty")
+
+    // Shared UI metrics & hit-testing alignment checks
+    s.check(fapp.studio_grid_hit(100, 100, 100, 100, 180, 58, 10, 8, 2, 4) == 0, "studio_grid_hit cell 0")
+    s.check(fapp.studio_grid_hit(295, 170, 100, 100, 180, 58, 10, 8, 2, 4) == 3, "studio_grid_hit cell (1,1)")
+    s.check(fapp.studio_grid_hit(90, 100, 100, 100, 180, 58, 10, 8, 2, 4) == -1, "studio_grid_hit outside left")
+    s.check(fapp.studio_row_seg_hit(100, 100, 80, 5) == 0 && fapp.studio_row_seg_hit(420, 100, 80, 5) == 4 && fapp.studio_row_seg_hit(520, 100, 80, 5) == -1, "studio_row_seg_hit bounds")
+
+    app.toggle_studio_tab(0)
+    app.skin_subtab = 2
+    app.cfg.studio_docked = true
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    fapp.prefs_panel_bounds_for_app(&app, $&px, $&py, $&pw, $&ph)
+    lx := px + fapp.STUDIO_PAD_X
+    by := py + fapp.STUDIO_BODY_Y
+    _ := fapp.handle_prefs_click($&app, lx + 170, by + fapp.SURF_BG_Y + 10, &fonts)
+    s.check(app.theme.bg_style == fcore.BG_DOTS, "surface click hits Dots backdrop via ui_metrics")
+    _ := fapp.handle_prefs_click($&app, lx + 60 + 85 * 3 + 10, by + fapp.SURF_SCR_Y + 10, &fonts)
+    s.check(app.theme.scrollbar_style == fcore.SCROLLBAR_HIDDEN, "surface click hits Hidden scrollbar via ui_metrics")
+    app.close_studio_drawer()
+    s.check(!app.prefs_open && !app.is_studio_text_focused(), "close_studio_drawer clears open & focus")
+
+    // i18n check
+    s.check(fi18n.tr(fi18n.LOCALE_ZH, "forge.title") == "天工", "zh-CN title")
+    s.check(fi18n.tr(fi18n.LOCALE_JA, "forge.btn_save") == "保存", "ja-JP save")
+    s.check(fi18n.tr(fi18n.LOCALE_EN, "forge.title") == "Forge", "en-US title")
+
+    println("[WORKBENCH-TEST] passed=" + str(s.passed) + " failed=" + str(s.failed))
+    if s.failed > 0 { <<< 1 }
+}

@@ -1,0 +1,447 @@
+@forge/core
+
+#strings
+
+pub const CHROME_FULL = 0
+pub const CHROME_COMPACT = 1
+pub const CHROME_ZEN = 2
+
+pub const TABBAR_TOP = 0
+pub const TABBAR_BOTTOM = 1
+pub const TABBAR_AUTO = 2
+pub const TABBAR_HIDDEN = 3
+
+pub struct UiProfile {
+    pub name string
+    pub theme_name string
+    pub chrome_style int
+    pub font_size int
+    pub line_height_pct int
+    pub show_sidebar bool
+    pub show_minimap bool
+    pub cursor_shape int
+}
+
+pub struct ForgeConfig {
+    pub active_profile string
+    pub theme_name string
+    pub font_family string
+    pub font_size int
+    pub line_height_pct int
+    pub chrome_style int
+    pub tab_bar_mode int
+    pub show_statusbar bool
+    pub show_sidebar bool
+    pub sidebar_right bool
+    pub studio_docked bool
+    pub lock_skin_geometry bool
+    pub mono_font_path string
+    pub ui_font_path string
+    pub show_minimap bool
+    pub show_line_numbers bool
+    pub relative_line_numbers bool
+    pub show_indent_guides bool
+    pub tab_size int
+    pub insert_spaces bool
+    pub auto_close_pairs bool
+    pub auto_indent bool
+    pub word_wrap bool
+    pub cursor_shape int
+    pub cursor_blink bool
+    pub trim_trailing_whitespace bool
+    pub final_newline bool
+    pub locale_tag string
+    pub custom_bg int
+    pub custom_fg int
+    pub custom_cursor int
+    pub custom_selection int
+    pub custom_accent int
+    pub skin_ov SkinOverrideSet
+    pub profiles []UiProfile
+}
+
+pub fn default_profiles() []UiProfile {
+    << [
+        UiProfile{
+            name: "default", theme_name: "obsidian-dark", chrome_style: CHROME_FULL,
+            font_size: 14, line_height_pct: 125, show_sidebar: true, show_minimap: true,
+            cursor_shape: CURSOR_BAR
+        },
+        UiProfile{
+            name: "coding", theme_name: "obsidian-dark", chrome_style: CHROME_COMPACT,
+            font_size: 14, line_height_pct: 125, show_sidebar: true, show_minimap: true,
+            cursor_shape: CURSOR_BAR
+        },
+        UiProfile{
+            name: "writing", theme_name: "paper-light", chrome_style: CHROME_ZEN,
+            font_size: 16, line_height_pct: 145, show_sidebar: false, show_minimap: false,
+            cursor_shape: CURSOR_BAR
+        },
+        UiProfile{
+            name: "presentation", theme_name: "paper-light", chrome_style: CHROME_FULL,
+            font_size: 20, line_height_pct: 135, show_sidebar: false, show_minimap: false,
+            cursor_shape: CURSOR_BLOCK
+        }
+    ]
+}
+
+pub fn config_default() ForgeConfig {
+    << ForgeConfig{
+        active_profile: "default",
+        theme_name: "obsidian-dark",
+        font_family: "JetBrains Mono",
+        font_size: 14,
+        line_height_pct: 125,
+        chrome_style: CHROME_FULL,
+        tab_bar_mode: TABBAR_TOP,
+        show_statusbar: true,
+        show_sidebar: true,
+        sidebar_right: false,
+        studio_docked: true,
+        lock_skin_geometry: false,
+        mono_font_path: "",
+        ui_font_path: "",
+        show_minimap: true,
+        show_line_numbers: true,
+        relative_line_numbers: false,
+        show_indent_guides: true,
+        tab_size: 4,
+        insert_spaces: true,
+        auto_close_pairs: true,
+        auto_indent: true,
+        word_wrap: false,
+        cursor_shape: CURSOR_BAR,
+        cursor_blink: true,
+        trim_trailing_whitespace: false,
+        final_newline: true,
+        locale_tag: "zh-CN",
+        custom_bg: -1,
+        custom_fg: -1,
+        custom_cursor: -1,
+        custom_selection: -1,
+        custom_accent: -1,
+        skin_ov: skin_overrides_empty(),
+        profiles: default_profiles()
+    }
+}
+
+pub fn config_sync_legacy_slots(cfg $&ForgeConfig) {
+    cfg.custom_bg = skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_CANVAS)
+    cfg.custom_accent = skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_ACCENT)
+    cfg.custom_fg = skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_FG)
+    cfg.custom_cursor = skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_CURSOR)
+    cfg.custom_selection = skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_SELECTION)
+}
+
+pub fn config_set_slot_override(cfg $&ForgeConfig, slot int, rgb int) {
+    skin_overrides_set_slot($&cfg.skin_ov, slot, rgb)
+    config_sync_legacy_slots(cfg)
+}
+
+pub fn config_clear_all_skin_overrides(cfg $&ForgeConfig) {
+    cfg.skin_ov = skin_overrides_empty()
+    config_sync_legacy_slots(cfg)
+}
+
+pub fn config_clear_color_overrides(cfg $&ForgeConfig) {
+    skin_overrides_clear_colors($&cfg.skin_ov)
+    config_sync_legacy_slots(cfg)
+}
+
+pub fn resolve_effective_theme_from_base(cfg &ForgeConfig, base &EditorTheme) EditorTheme {
+    $t := apply_skin_overrides(base, &cfg.skin_ov)
+    if cfg.mono_font_path.len > 0 && t.mono_font.len == 0 { t.mono_font = cfg.mono_font_path + "" }
+    if cfg.ui_font_path.len > 0 && t.ui_font.len == 0 { t.ui_font = cfg.ui_font_path + "" }
+    if skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_CANVAS) < 0 && cfg.custom_bg >= 0 { t.canvas_bg = cfg.custom_bg }
+    if skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_FG) < 0 && cfg.custom_fg >= 0 { t.fg_rgb = cfg.custom_fg }
+    if skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_CURSOR) < 0 && cfg.custom_cursor >= 0 { t.cursor_rgb = cfg.custom_cursor }
+    if skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_SELECTION) < 0 && cfg.custom_selection >= 0 { t.selection_bg = cfg.custom_selection }
+    if skin_overrides_get_slot(&cfg.skin_ov, SKIN_SLOT_ACCENT) < 0 && cfg.custom_accent >= 0 { t.accent_rgb = cfg.custom_accent }
+    << t
+}
+
+pub fn resolve_effective_theme(cfg &ForgeConfig) EditorTheme {
+    base := theme_by_name(&cfg.theme_name)
+    << resolve_effective_theme_from_base(cfg, &base)
+}
+
+pub fn chrome_style_name(st int) string {
+    if st == CHROME_COMPACT { << "compact" }
+    if st == CHROME_ZEN { << "zen" }
+    << "full"
+}
+
+pub fn parse_chrome_style(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "compact" || low == "minimal" { << CHROME_COMPACT }
+    if low == "zen" || low == "borderless" { << CHROME_ZEN }
+    << CHROME_FULL
+}
+
+pub fn tab_bar_mode_name(m int) string {
+    if m == TABBAR_BOTTOM { << "bottom" }
+    if m == TABBAR_AUTO { << "auto" }
+    if m == TABBAR_HIDDEN { << "hidden" }
+    << "top"
+}
+
+pub fn parse_tab_bar_mode(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "bottom" { << TABBAR_BOTTOM }
+    if low == "auto" { << TABBAR_AUTO }
+    if low == "hidden" || low == "off" || low == "none" { << TABBAR_HIDDEN }
+    << TABBAR_TOP
+}
+
+pub fn cursor_shape_name(sh int) string {
+    if sh == CURSOR_BLOCK { << "block" }
+    if sh == CURSOR_UNDERLINE { << "underline" }
+    << "bar"
+}
+
+pub fn parse_cursor_shape(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "block" { << CURSOR_BLOCK }
+    if low == "underline" || low == "line" { << CURSOR_UNDERLINE }
+    << CURSOR_BAR
+}
+
+fn find_or_add_profile(cfg $&ForgeConfig, name &string) int {
+    low := to_lower_ascii(name)
+    for i in 0:cfg.profiles.len {
+        if cfg.profiles[i].name == low { << i }
+    }
+    cfg.profiles.push(UiProfile{
+        name: low,
+        theme_name: cfg.theme_name + "",
+        chrome_style: cfg.chrome_style,
+        font_size: cfg.font_size,
+        line_height_pct: cfg.line_height_pct,
+        show_sidebar: cfg.show_sidebar,
+        show_minimap: cfg.show_minimap,
+        cursor_shape: cfg.cursor_shape
+    })
+    << cfg.profiles.len - 1
+}
+
+pub fn apply_profile_to_config(cfg $&ForgeConfig, name &string) bool {
+    low := to_lower_ascii(name)
+    for i in 0:cfg.profiles.len {
+        if cfg.profiles[i].name == low {
+            p_name := cfg.profiles[i].name + ""
+            p_theme := cfg.profiles[i].theme_name + ""
+            p_chrome := cfg.profiles[i].chrome_style
+            p_fsz := cfg.profiles[i].font_size
+            p_lh := cfg.profiles[i].line_height_pct
+            p_sb := cfg.profiles[i].show_sidebar
+            p_mm := cfg.profiles[i].show_minimap
+            p_cur := cfg.profiles[i].cursor_shape
+            cfg.active_profile = p_name
+            cfg.theme_name = p_theme
+            cfg.chrome_style = p_chrome
+            cfg.font_size = p_fsz
+            cfg.line_height_pct = p_lh
+            cfg.show_sidebar = p_sb
+            cfg.show_minimap = p_mm
+            cfg.cursor_shape = p_cur
+            << true
+        }
+    }
+    << false
+}
+
+pub fn parse_config_xun(raw &string) ForgeConfig {
+    $cfg := config_default()
+    if raw.len == 0 { << cfg }
+    $cur_prof := -1
+    $pos := 0
+    while pos < raw.len {
+        $nl := index_of_byte(raw, 10, pos)
+        if nl < 0 { nl = raw.len }
+        line_raw := (*raw)[pos:nl]
+        pos = nl + 1
+        line := strings.trim_space(&line_raw)
+        if line.len == 0 || starts_with(&line, "#") || starts_with(&line, "//") { -> }
+        if starts_with(&line, "[") && ends_with(&line, "]") && line.len > 2 {
+            inner := (&line)[1 : line.len - 1]
+            tr := strings.trim_space(&inner)
+            sec := to_lower_ascii(&tr)
+            if starts_with(&sec, "profile.") && sec.len > 8 {
+                pname := (&sec)[8:sec.len]
+                cur_prof = find_or_add_profile($&cfg, &pname)
+            } else {
+                cur_prof = -1
+            }
+            ->
+        }
+        $key := ""
+        $val := ""
+        if !split_kv_line(&line, $&key, $&val) { -> }
+        vlow := to_lower_ascii(&val)
+        if cur_prof >= 0 {
+            if key == "theme" { cfg.profiles[cur_prof].theme_name = vlow }
+            else if key == "chrome_style" { cfg.profiles[cur_prof].chrome_style = parse_chrome_style(&vlow) }
+            else if key == "font_size" { cfg.profiles[cur_prof].font_size = clamp_i(parse_int_def(&val, 14), 10, 36) }
+            else if key == "line_height_pct" { cfg.profiles[cur_prof].line_height_pct = clamp_i(parse_int_def(&val, 125), 95, 200) }
+            else if key == "show_sidebar" { cfg.profiles[cur_prof].show_sidebar = parse_bool_val(&vlow, true) }
+            else if key == "show_minimap" { cfg.profiles[cur_prof].show_minimap = parse_bool_val(&vlow, true) }
+            else if key == "cursor_shape" { cfg.profiles[cur_prof].cursor_shape = parse_cursor_shape(&vlow) }
+            ->
+        }
+        if key == "theme" || key == "skin" { cfg.theme_name = vlow }
+        else if key == "profile" { cfg.active_profile = vlow }
+        else if key == "font_family" { if val.len > 0 { cfg.font_family = val } }
+        else if key == "font_size" { cfg.font_size = clamp_i(parse_int_def(&val, 14), 10, 36) }
+        else if key == "line_height_pct" { cfg.line_height_pct = clamp_i(parse_int_def(&val, 125), 95, 200) }
+        else if key == "chrome_style" { cfg.chrome_style = parse_chrome_style(&vlow) }
+        else if key == "tab_bar_mode" { cfg.tab_bar_mode = parse_tab_bar_mode(&vlow) }
+        else if key == "corner_radius" { cfg.skin_ov.corner_radius = clamp_i(parse_int_def(&val, 6), 0, 14) }
+        else if key == "tab_style" { cfg.skin_ov.tab_style = parse_tab_style(&vlow) }
+        else if key == "density" { cfg.skin_ov.density = parse_density(&vlow) }
+        else if key == "border_contrast" { cfg.skin_ov.border_contrast = parse_border_contrast(&vlow) }
+        else if key == "active_line_style" { cfg.skin_ov.active_line_style = parse_active_line(&vlow) }
+        else if key == "bg_style" { cfg.skin_ov.bg_style = parse_bg_style(&vlow) }
+        else if key == "bg_strength" { cfg.skin_ov.bg_strength = clamp_i(parse_int_def(&val, 32), 0, 100) }
+        else if key == "bg_image" { cfg.skin_ov.bg_image = val + "" }
+        else if key == "bg_gradient_end" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { cfg.skin_ov.bg_gradient_end = rgb }
+        }
+        else if key == "scrollbar_style" { cfg.skin_ov.scrollbar_style = parse_scrollbar_style(&vlow) }
+        else if key == "gutter_style" { cfg.skin_ov.gutter_style = parse_gutter_style(&vlow) }
+        else if key == "sidebar_right" { cfg.sidebar_right = parse_bool_val(&vlow, false) }
+        else if key == "studio_docked" { cfg.studio_docked = parse_bool_val(&vlow, true) }
+        else if key == "lock_skin_geometry" { cfg.lock_skin_geometry = parse_bool_val(&vlow, false) }
+        else if key == "mono_font" { cfg.mono_font_path = val + "" }
+        else if key == "ui_font" { cfg.ui_font_path = val + "" }
+        else if key == "show_statusbar" { cfg.show_statusbar = parse_bool_val(&vlow, true) }
+        else if key == "show_sidebar" { cfg.show_sidebar = parse_bool_val(&vlow, true) }
+        else if key == "show_minimap" { cfg.show_minimap = parse_bool_val(&vlow, true) }
+        else if key == "show_line_numbers" { cfg.show_line_numbers = parse_bool_val(&vlow, true) }
+        else if key == "relative_line_numbers" { cfg.relative_line_numbers = parse_bool_val(&vlow, false) }
+        else if key == "show_indent_guides" { cfg.show_indent_guides = parse_bool_val(&vlow, true) }
+        else if key == "tab_size" { cfg.tab_size = clamp_i(parse_int_def(&val, 4), 1, 16) }
+        else if key == "insert_spaces" { cfg.insert_spaces = parse_bool_val(&vlow, true) }
+        else if key == "auto_close_pairs" { cfg.auto_close_pairs = parse_bool_val(&vlow, true) }
+        else if key == "auto_indent" { cfg.auto_indent = parse_bool_val(&vlow, true) }
+        else if key == "word_wrap" { cfg.word_wrap = parse_bool_val(&vlow, false) }
+        else if key == "cursor_shape" { cfg.cursor_shape = parse_cursor_shape(&vlow) }
+        else if key == "cursor_blink" { cfg.cursor_blink = parse_bool_val(&vlow, true) }
+        else if key == "trim_trailing_whitespace" { cfg.trim_trailing_whitespace = parse_bool_val(&vlow, false) }
+        else if key == "final_newline" { cfg.final_newline = parse_bool_val(&vlow, true) }
+        else if key == "locale" { if val.len > 0 { cfg.locale_tag = val } }
+        else if key == "custom_bg" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { config_set_slot_override($&cfg, SKIN_SLOT_CANVAS, rgb) }
+        } else if key == "custom_fg" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { config_set_slot_override($&cfg, SKIN_SLOT_FG, rgb) }
+        } else if key == "custom_cursor" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { config_set_slot_override($&cfg, SKIN_SLOT_CURSOR, rgb) }
+        } else if key == "custom_selection" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { config_set_slot_override($&cfg, SKIN_SLOT_SELECTION, rgb) }
+        } else if key == "custom_accent" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { config_set_slot_override($&cfg, SKIN_SLOT_ACCENT, rgb) }
+        } else if key == "custom_surface" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_SURFACE, rgb) }
+        } else if key == "custom_elevated" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_ELEVATED, rgb) }
+        } else if key == "custom_border" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_BORDER, rgb) }
+        } else if key == "custom_tok_kw" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_KW, rgb) }
+        } else if key == "custom_tok_fn" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_FN, rgb) }
+        } else if key == "custom_tok_str" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_STR, rgb) }
+        } else if key == "custom_tok_cmt" {
+            $rgb := -1
+            if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, SKIN_SLOT_CMT, rgb) }
+        } else if starts_with(&key, "slot_") && key.len > 5 {
+            s_idx_s := (&key)[5:key.len]
+            s_idx := parse_int_def(&s_idx_s, -1)
+            if s_idx >= 0 && s_idx < SKIN_SLOT_COUNT {
+                $rgb := -1
+                if parse_hex_rgb(&val, $&rgb) { skin_overrides_set_slot($&cfg.skin_ov, s_idx, rgb) }
+            }
+        }
+    }
+    config_sync_legacy_slots($&cfg)
+    << cfg
+}
+
+pub fn serialize_config_xun(cfg &ForgeConfig) string {
+    $o := "# Forge (天工) User Configuration\n"
+    o = o + "theme = \"" + cfg.theme_name + "\"\n"
+    o = o + "font_family = \"" + cfg.font_family + "\"\n"
+    o = o + "font_size = " + str(cfg.font_size) + "\n"
+    o = o + "line_height_pct = " + str(cfg.line_height_pct) + "\n"
+    o = o + "chrome_style = \"" + chrome_style_name(cfg.chrome_style) + "\"\n"
+    o = o + "tab_bar_mode = \"" + tab_bar_mode_name(cfg.tab_bar_mode) + "\"\n"
+    o = o + "show_statusbar = " + sel_s(cfg.show_statusbar, "true", "false") + "\n"
+    o = o + "show_sidebar = " + sel_s(cfg.show_sidebar, "true", "false") + "\n"
+    o = o + "sidebar_right = " + sel_s(cfg.sidebar_right, "true", "false") + "\n"
+    o = o + "studio_docked = " + sel_s(cfg.studio_docked, "true", "false") + "\n"
+    o = o + "lock_skin_geometry = " + sel_s(cfg.lock_skin_geometry, "true", "false") + "\n"
+    if cfg.mono_font_path.len > 0 { o = o + "mono_font = \"" + cfg.mono_font_path + "\"\n" }
+    if cfg.ui_font_path.len > 0 { o = o + "ui_font = \"" + cfg.ui_font_path + "\"\n" }
+    o = o + "show_minimap = " + sel_s(cfg.show_minimap, "true", "false") + "\n"
+    o = o + "show_line_numbers = " + sel_s(cfg.show_line_numbers, "true", "false") + "\n"
+    o = o + "relative_line_numbers = " + sel_s(cfg.relative_line_numbers, "true", "false") + "\n"
+    o = o + "show_indent_guides = " + sel_s(cfg.show_indent_guides, "true", "false") + "\n"
+    o = o + "tab_size = " + str(cfg.tab_size) + "\n"
+    o = o + "insert_spaces = " + sel_s(cfg.insert_spaces, "true", "false") + "\n"
+    o = o + "auto_close_pairs = " + sel_s(cfg.auto_close_pairs, "true", "false") + "\n"
+    o = o + "auto_indent = " + sel_s(cfg.auto_indent, "true", "false") + "\n"
+    o = o + "word_wrap = " + sel_s(cfg.word_wrap, "true", "false") + "\n"
+    o = o + "cursor_shape = \"" + cursor_shape_name(cfg.cursor_shape) + "\"\n"
+    o = o + "cursor_blink = " + sel_s(cfg.cursor_blink, "true", "false") + "\n"
+    o = o + "trim_trailing_whitespace = " + sel_s(cfg.trim_trailing_whitespace, "true", "false") + "\n"
+    o = o + "final_newline = " + sel_s(cfg.final_newline, "true", "false") + "\n"
+    o = o + "locale = \"" + cfg.locale_tag + "\"\n"
+    if cfg.custom_bg >= 0 { o = o + "custom_bg = \"" + format_hex_rgb(cfg.custom_bg) + "\"\n" }
+    if cfg.custom_fg >= 0 { o = o + "custom_fg = \"" + format_hex_rgb(cfg.custom_fg) + "\"\n" }
+    if cfg.custom_cursor >= 0 { o = o + "custom_cursor = \"" + format_hex_rgb(cfg.custom_cursor) + "\"\n" }
+    if cfg.custom_selection >= 0 { o = o + "custom_selection = \"" + format_hex_rgb(cfg.custom_selection) + "\"\n" }
+    if cfg.custom_accent >= 0 { o = o + "custom_accent = \"" + format_hex_rgb(cfg.custom_accent) + "\"\n" }
+    if cfg.skin_ov.corner_radius >= 0 { o = o + "corner_radius = " + str(cfg.skin_ov.corner_radius) + "\n" }
+    if cfg.skin_ov.tab_style >= 0 { o = o + "tab_style = \"" + tab_style_name(cfg.skin_ov.tab_style) + "\"\n" }
+    if cfg.skin_ov.density >= 0 { o = o + "density = \"" + density_name(cfg.skin_ov.density) + "\"\n" }
+    if cfg.skin_ov.border_contrast >= 0 { o = o + "border_contrast = \"" + border_contrast_name(cfg.skin_ov.border_contrast) + "\"\n" }
+    if cfg.skin_ov.active_line_style >= 0 { o = o + "active_line_style = \"" + active_line_name(cfg.skin_ov.active_line_style) + "\"\n" }
+    if cfg.skin_ov.bg_style >= 0 { o = o + "bg_style = \"" + bg_style_name(cfg.skin_ov.bg_style) + "\"\n" }
+    if cfg.skin_ov.bg_gradient_end >= 0 { o = o + "bg_gradient_end = \"" + format_hex_rgb(cfg.skin_ov.bg_gradient_end) + "\"\n" }
+    if cfg.skin_ov.bg_strength >= 0 { o = o + "bg_strength = " + str(cfg.skin_ov.bg_strength) + "\n" }
+    if cfg.skin_ov.bg_image.len > 0 && cfg.skin_ov.bg_image != "__NONE__" { o = o + "bg_image = \"" + cfg.skin_ov.bg_image + "\"\n" }
+    if cfg.skin_ov.scrollbar_style >= 0 { o = o + "scrollbar_style = \"" + scrollbar_style_name(cfg.skin_ov.scrollbar_style) + "\"\n" }
+    if cfg.skin_ov.gutter_style >= 0 { o = o + "gutter_style = \"" + gutter_style_name(cfg.skin_ov.gutter_style) + "\"\n" }
+    for si in 0:SKIN_SLOT_COUNT {
+        sv := skin_overrides_get_slot(&cfg.skin_ov, si)
+        if sv >= 0 {
+            o = o + "slot_" + str(si) + " = \"" + format_hex_rgb(sv) + "\"\n"
+        }
+    }
+    for i in 0:cfg.profiles.len {
+        p := &cfg.profiles[i]
+        if p.name != "default" {
+            o = o + "\n[profile." + p.name + "]\n"
+            o = o + "theme = \"" + p.theme_name + "\"\n"
+            o = o + "chrome_style = \"" + chrome_style_name(p.chrome_style) + "\"\n"
+            o = o + "font_size = " + str(p.font_size) + "\n"
+            o = o + "line_height_pct = " + str(p.line_height_pct) + "\n"
+            o = o + "show_sidebar = " + sel_s(p.show_sidebar, "true", "false") + "\n"
+            o = o + "show_minimap = " + sel_s(p.show_minimap, "true", "false") + "\n"
+            o = o + "cursor_shape = \"" + cursor_shape_name(p.cursor_shape) + "\"\n"
+        }
+    }
+    << o
+}

@@ -1,0 +1,55 @@
+# Forge Custom Skin — Aurora Grid (Gradient Backdrop + Minimal Gutter + Thin Scrollbar)
+# Edit any token below and press Cmd+S inside Forge for live hot-reload.
+
+[meta]
+id = "aurora-grid"
+name = "Aurora Grid"
+author = "Forge"
+mode = "dark"
+
+[material]
+corner_radius = 10
+tab_style = "pill"
+density = "spacious"
+border_contrast = "subtle"
+active_line_style = "frame"
+
+[surface]
+bg_style = "gradient"
+bg_gradient_end = "#0E2430"
+bg_strength = 68
+scrollbar_style = "thin"
+gutter_style = "minimal"
+
+[colors]
+canvas_bg = "#091118"
+surface_bg = "#0D1721"
+elevated_bg = "#12202E"
+gutter_bg = "#0B141C"
+cur_line_bg = "#152536"
+border_rgb = "#1E364A"
+fg_rgb = "#E8F4FA"
+muted_rgb = "#7AA2B8"
+cursor_rgb = "#38BDF8"
+selection_bg = "#1C3F56"
+accent_rgb = "#38BDF8"
+indent_guide_rgb = "#182D3E"
+match_bg = "#3D3A1A"
+cur_match_bg = "#85721E"
+bracket_bg = "#1A3D52"
+diag_err_rgb = "#FB7185"
+diag_warn_rgb = "#FBBF24"
+diag_ok_rgb = "#34D399"
+tok_kw = "#38BDF8"
+tok_type = "#2DD4BF"
+tok_fn = "#A78BFA"
+tok_str = "#6EE7B7"
+tok_num = "#FCD34D"
+tok_cmt = "#5E8094"
+tok_op = "#7DD3FC"
+tok_own = "#F472B6"
+tok_anno = "#93C5FD"
+tok_mod = "#2DD4BF"
+tok_punc = "#7FA4B8"
+tok_heading = "#38BDF8"
+tok_key = "#67E8F9"

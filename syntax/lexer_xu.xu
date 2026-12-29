@@ -1,0 +1,213 @@
+@forge/syntax
+
+fcore #forge/core
+
+fn is_xu_kw(tok &string) bool {
+    << *tok == "fn" || *tok == "struct" || *tok == "pub" || *tok == "const" ||
+       *tok == "if" || *tok == "else" || *tok == "for" || *tok == "while" ||
+       *tok == "in" || *tok == "unsafe" || *tok == "xu" || *tok == "static" ||
+       *tok == "match" || *tok == "as" || *tok == "true" || *tok == "false" ||
+       *tok == "enum" || *tok == "trait" || *tok == "type" || *tok == "select" ||
+       *tok == "chan" || *tok == "nil"
+}
+
+fn is_xu_type(tok &string) bool {
+    if *tok == "int" || *tok == "u8" || *tok == "u16" || *tok == "u32" || *tok == "u64" ||
+       *tok == "i8" || *tok == "i16" || *tok == "i32" || *tok == "i64" || *tok == "usize" ||
+       *tok == "f32" || *tok == "f64" || *tok == "bool" || *tok == "string" || *tok == "raw" {
+        << true
+    }
+    if tok.len >= 2 { << is_upper_ident(tok) }
+    << false
+}
+
+pub fn lex_xu_line(line &string, in_block_cmt $&bool) []TokenSpan {
+    $out := []TokenSpan{}
+    n := line.len
+    if n == 0 { << out }
+    $i := 0
+    if *in_block_cmt {
+        $st := LEX_BLK_CMT
+        i = scan_delim_cont(line, "*/", $&st, $&out)
+        *in_block_cmt = st == LEX_BLK_CMT
+        if *in_block_cmt { << out }
+    }
+    // Check leading `#module` import directive
+    ws := skip_ws(line, i)
+    if i == 0 && ws < n && ((*line)[ws] & 255) == 35 {
+        emit_span($&out, ws, ws + 1, TOK_KW, true)
+        i = ws + 1
+        m0 := i
+        while i < n {
+            ch := (*line)[i] & 255
+            if ch == 32 || ch == 9 || (ch == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 47) { <- }
+            i += 1
+        }
+        if i > m0 { emit_span($&out, m0, i, TOK_MOD, true) }
+    } else {
+        i = ws
+    }
+
+    while i < n {
+        c := (*line)[i] & 255
+        if c == 32 || c == 9 {
+            i += 1
+            ->
+        }
+        if c == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 47 {
+            emit_span($&out, i, n, TOK_CMT, false)
+            << out
+        }
+        if c == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 42 {
+            $st := LEX_NORMAL
+            i = scan_delim_open(line, i, 2, "*/", LEX_BLK_CMT, $&st, $&out)
+            if st == LEX_BLK_CMT {
+                *in_block_cmt = true
+                << out
+            }
+            ->
+        }
+        if c == 34 || c == 39 {
+            s0 := i
+            i = scan_quoted_str(line, i, c, true)
+            emit_span($&out, s0, i, TOK_STR, false)
+            ->
+        }
+        if c == 35 {
+            emit_span($&out, i, i + 1, TOK_KW, true)
+            i += 1
+            m0 := i
+            while i < n {
+                ch := (*line)[i] & 255
+                if ch == 32 || ch == 9 || (ch == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 47) { <- }
+                i += 1
+            }
+            if i > m0 { emit_span($&out, m0, i, TOK_MOD, true) }
+            ->
+        }
+        if c == 64 {
+            s0 := i
+            i = scan_ident(line, i, false)
+            emit_span($&out, s0, i, TOK_ANNO, true)
+            ->
+        }
+        if c == 36 {
+            $lo := 1
+            if i + 1 < n && ((*line)[i + 1] & 255) == 38 { lo = 2 }
+            emit_span($&out, i, i + lo, TOK_OWN, true)
+            i += lo
+            ->
+        }
+        if c == 62 && i + 2 < n && ((*line)[i + 1] & 255) == 62 && ((*line)[i + 2] & 255) == 62 {
+            emit_span($&out, i, i + 3, TOK_OP, true)
+            i += 3
+            ->
+        }
+        if c == 60 && i + 2 < n && ((*line)[i + 1] & 255) == 60 && ((*line)[i + 2] & 255) == 60 {
+            emit_span($&out, i, i + 3, TOK_OP, true)
+            i += 3
+            ->
+        }
+        if (c == 60 && i + 1 < n && ((*line)[i + 1] & 255) == 60) ||
+           (c == 45 && i + 1 < n && ((*line)[i + 1] & 255) == 62) ||
+           (c == 60 && i + 1 < n && ((*line)[i + 1] & 255) == 45) {
+            emit_span($&out, i, i + 2, TOK_OP, true)
+            i += 2
+            ->
+        }
+        if c >= 48 && c <= 57 {
+            s0 := i
+            i = scan_number_end(line, i, true)
+            emit_span($&out, s0, i, TOK_NUM, false)
+            ->
+        }
+        if fcore.is_ident_start(c) {
+            s0 := i
+            i = scan_ident(line, i, false)
+            tok := (*line)[s0:i]
+            if is_xu_kw(&tok) {
+                emit_span($&out, s0, i, TOK_KW, true)
+            } else if is_xu_type(&tok) {
+                emit_span($&out, s0, i, TOK_TYPE, false)
+            } else if i < n && ((*line)[i] & 255) == 40 {
+                emit_span($&out, s0, i, TOK_FN, false)
+            } else {
+                emit_span($&out, s0, i, TOK_NORMAL, false)
+            }
+            ->
+        }
+        emit_span($&out, i, i + 1, TOK_PUNC, false)
+        i += 1
+    }
+    << out
+}
+
+pub fn lex_xun_line(line &string) []TokenSpan {
+    $out := []TokenSpan{}
+    n := line.len
+    if n == 0 { << out }
+    $i := skip_ws(line, 0)
+    if i >= n { << out }
+    c0 := (*line)[i] & 255
+    if c0 == 35 || (c0 == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 47) {
+        emit_span($&out, i, n, TOK_CMT, false)
+        << out
+    }
+    if c0 == 91 {
+        emit_span($&out, i, n, TOK_HEADING, true)
+        << out
+    }
+    eq := fcore.index_of_byte(line, 61, i)
+    col := fcore.index_of_byte(line, 58, i)
+    $sep := -1
+    if eq >= 0 && (col < 0 || eq < col) { sep = eq }
+    else if col >= 0 { sep = col }
+    if sep > i {
+        emit_span($&out, i, sep, TOK_KEY, false)
+        emit_span($&out, sep, sep + 1, TOK_PUNC, false)
+        i = sep + 1
+    }
+    while i < n {
+        c := (*line)[i] & 255
+        if c == 32 || c == 9 {
+            i += 1
+            ->
+        }
+        if c == 35 || (c == 47 && i + 1 < n && ((*line)[i + 1] & 255) == 47) {
+            emit_span($&out, i, n, TOK_CMT, false)
+            << out
+        }
+        if c == 34 || c == 39 {
+            s0 := i
+            i = scan_quoted_str(line, i, c, true)
+            emit_span($&out, s0, i, TOK_STR, false)
+            ->
+        }
+        if c == 33 {
+            s0 := i
+            i = scan_ident(line, i, false)
+            emit_span($&out, s0, i, TOK_ANNO, true)
+            ->
+        }
+        if c >= 48 && c <= 57 {
+            s0 := i
+            i = scan_number_end(line, i, false)
+            emit_span($&out, s0, i, TOK_NUM, false)
+            ->
+        }
+        if fcore.is_ident_start(c) {
+            s0 := i
+            i = scan_ident(line, i, true)
+            tok := (*line)[s0:i]
+            if tok == "true" || tok == "false" || tok == "null" {
+                emit_span($&out, s0, i, TOK_KW, true)
+            } else {
+                emit_span($&out, s0, i, TOK_NORMAL, false)
+            }
+            ->
+        }
+        emit_span($&out, i, i + 1, TOK_PUNC, false)
+        i += 1
+    }
+    << out
+}

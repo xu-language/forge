@@ -1,0 +1,226 @@
+@forge/platform
+
+fcore #forge/core
+#os
+#strings
+
+pub fn try_read(path string, fallback string) string {
+    if xu_target_os() == PLAT_XUOS {
+        $tkind := -1
+        if path == "/proc/stat" { tkind = 0 }
+        else if path == "/proc/files" { tkind = 1 }
+        else if path == "/proc/app_out" { tkind = 2 }
+        if tkind >= 0 {
+            raw := sys_native_telemetry(tkind)
+            if raw.len > 0 { << raw }
+            << fallback
+        }
+    }
+    << os.read(path) >>> (err) {
+        _ := err
+        << fallback
+    }
+}
+
+pub fn atomic_write_file(path string, data string) bool {
+    if path.len == 0 { << false }
+    if xu_target_os() == PLAT_XUOS {
+        _ := os.write(path + "", data + "") >>> (err) {
+            _ := err
+            << false
+        }
+        << true
+    }
+    tmp := path + ".forge.tmp"
+    _ := os.write(tmp + "", data + "") >>> (err) {
+        _ := err
+        << false
+    }
+    _ := os.rename(tmp + "", path + "") >>> (err) {
+        _ := err
+        _ := os.remove(tmp + "") >>> (e2) {
+            _ := e2
+            << false
+        }
+        _ := os.write(path + "", data + "") >>> (e3) {
+            _ := e3
+            << false
+        }
+        << true
+    }
+    << true
+}
+
+pub fn platform_data_dir() string {
+    os_id := xu_target_os()
+    if os_id == PLAT_XUOS { << "/tmp" }
+    ov := strings.trim_space(&os.getenv("FORGE_CONFIG_DIR"))
+    if ov.len > 0 { << ov }
+    home := os.getenv("HOME")
+    if os_id == PLAT_MACOS {
+        if home.len > 0 { << home + "/Library/Application Support/Forge" }
+        << "/tmp/forge"
+    }
+    if os_id == PLAT_LINUX {
+        xdg := os.getenv("XDG_CONFIG_HOME")
+        if xdg.len > 0 { << xdg + "/forge" }
+        if home.len > 0 { << home + "/.config/forge" }
+        << "/tmp/forge"
+    }
+    if os_id == PLAT_WINDOWS {
+        appd := os.getenv("APPDATA")
+        if appd.len > 0 { << appd + "\\Forge" }
+        if home.len > 0 { << home + "\\.forge" }
+        << "Forge"
+    }
+    << "/tmp/forge"
+}
+
+pub fn platform_ensure_dir(dir string) bool {
+    if xu_target_os() == PLAT_XUOS || dir.len == 0 { << true }
+    _ := os.mkdir_all(dir + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+pub fn platform_load_config() fcore.ForgeConfig {
+    dir := platform_data_dir()
+    name := "config.xun"
+    user_path := plat_join_path(&dir, &name)
+    user_raw := try_read(user_path, "")
+    if user_raw.len > 0 {
+        << fcore.parse_config_xun(&user_raw)
+    }
+    local_raw := try_read("config.xun", "")
+    if local_raw.len > 0 {
+        << fcore.parse_config_xun(&local_raw)
+    }
+    << fcore.config_default()
+}
+
+pub fn platform_save_config(cfg &fcore.ForgeConfig) bool {
+    text := fcore.serialize_config_xun(cfg)
+    if xu_target_os() == PLAT_XUOS {
+        << atomic_write_file("/tmp/config.xun", text)
+    }
+    dir := platform_data_dir()
+    if platform_ensure_dir(dir + "") {
+        name := "config.xun"
+        user_path := plat_join_path(&dir, &name)
+        if atomic_write_file(user_path, text) {
+            << true
+        }
+    }
+    << atomic_write_file("config.xun", text)
+}
+
+pub fn platform_initial_cwd() string {
+    if xu_target_os() == PLAT_XUOS { << "/tmp" }
+    pwd := os.getenv("PWD")
+    if pwd.len > 0 { << pwd }
+    home := os.getenv("HOME")
+    if home.len > 0 { << home }
+    << "/tmp"
+}
+
+pub fn platform_host_locale_get() string {
+    if xu_target_os() == PLAT_XUOS { << "en-US" }
+    ov := os.getenv("FORGE_LOCALE")
+    if ov.len > 0 { << ov }
+    lang := os.getenv("LANG")
+    if fcore.starts_with(&lang, "zh") { << "zh-CN" }
+    if fcore.starts_with(&lang, "ja") { << "ja-JP" }
+    << "zh-CN"
+}
+
+pub fn platform_host_locale_set(loc &string) bool {
+    if xu_target_os() == PLAT_XUOS { << false }
+    _ := os.setenv("FORGE_LOCALE", *loc + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+pub fn platform_skins_dir() string {
+    if xu_target_os() == PLAT_XUOS { << "/tmp/skins" }
+    ddir := platform_data_dir()
+    sub := "skins"
+    << plat_join_path(&ddir, &sub)
+}
+
+fn scan_skin_dir_into(dir &string, seen_names $&[]string, out_paths $&[]string) {
+    if dir.len == 0 || !fs_is_dir(dir) { << }
+    ents := fs_list_dir(dir)
+    for i in 0:ents.len {
+        if ents[i].is_dir { -> }
+        nm := ents[i].name + ""
+        if !fcore.is_skin_file(&nm) { -> }
+        nlow := fcore.to_lower_ascii(&nm)
+        $dup := false
+        for j in 0:seen_names.len {
+            if seen_names[j] == nlow {
+                dup = true
+                <-
+            }
+        }
+        if dup { -> }
+        seen_names.push(nlow)
+        out_paths.push(plat_join_path(dir, &nm))
+    }
+}
+
+pub fn platform_discover_skin_files(root_dir &string) []string {
+    $seen := []string{}
+    $out := []string{}
+    user_dir := platform_skins_dir()
+    scan_skin_dir_into(&user_dir, $&seen, $&out)
+    sub := "skins"
+    if root_dir.len > 0 {
+        ws_dir := plat_join_path(root_dir, &sub)
+        scan_skin_dir_into(&ws_dir, $&seen, $&out)
+    }
+    rel_dir := "skins"
+    scan_skin_dir_into(&rel_dir, $&seen, $&out)
+    << out
+}
+
+pub fn platform_save_user_skin(id &string, content &string, out_path $&string) bool {
+    safe_id := fcore.sanitize_skin_id(id)
+    fname := safe_id + ".skin.xun"
+    if xu_target_os() == PLAT_XUOS {
+        p := "/tmp/skins/" + fname
+        _ := platform_ensure_dir("/tmp/skins")
+        *out_path = p + ""
+        << atomic_write_file(p + "", *content + "")
+    }
+    udir := platform_skins_dir()
+    if platform_ensure_dir(udir + "") {
+        up := plat_join_path(&udir, &fname)
+        if atomic_write_file(up + "", *content + "") {
+            *out_path = up + ""
+            << true
+        }
+    }
+    _ := platform_ensure_dir("skins")
+    rel_dir := "skins"
+    lp := plat_join_path(&rel_dir, &fname)
+    if atomic_write_file(lp + "", *content + "") {
+        *out_path = lp + ""
+        << true
+    }
+    << false
+}
+
+pub fn platform_delete_user_skin(path &string) bool {
+    if xu_target_os() == PLAT_XUOS || path.len == 0 || !fcore.is_skin_file(path) {
+        << false
+    }
+    _ := os.remove(*path + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}

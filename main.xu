@@ -1,0 +1,679 @@
+@main
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+ftext #forge/text
+fsyn #forge/syntax
+ftools #forge/tools
+frend #forge/render
+fapp #forge/app
+#os
+#strings
+
+fn read_ev_i32(buf &string, off int) int {
+    $v := (buf[off] & 255) |
+          ((buf[off + 1] & 255) << 8) |
+          ((buf[off + 2] & 255) << 16) |
+          ((buf[off + 3] & 255) << 24)
+    if (v & 0x80000000) != 0 { v = v - 0x100000000 }
+    << v
+}
+
+fn print_help() {
+    println("Forge (" + fcore.FORGE_NAME_ZH + ") " + fcore.FORGE_VERSION + " — " + fcore.FORGE_BUNDLE_ID)
+    println("Usage:")
+    println("  forge [file[:line[:col]] ...] [dir]      Launch native code & text editor")
+    println("  forge --dir <path>                        Set workspace explorer root directory")
+    println("  forge --skin <id|path.skin.xun>           Apply built-in skin, user skin id, or .skin.xun file")
+    println("  forge --theme <name>                      Alias for --skin")
+    println("  forge --list-skins                        List built-in and discovered custom .skin.xun skins")
+    println("  forge --export-skin <out.skin.xun>        Export active resolved skin to a .skin.xun file")
+    println("  forge --skin-studio                       Open Studio Drawer on the Skin Studio tab")
+    println("  forge --skin-tab <presets|palette|surface> Select initial Skin Studio sub-tab")
+    println("  forge --generate-skin <hex>               Auto-harmonize a full skin from an accent #RRGGBB")
+    println("  forge --bg-style <solid|gradient|dots|grid|image>")
+    println("  forge --bg-image <path.png>               Load PNG wallpaper backdrop (hosted)")
+    println("  forge --bg-strength <0..100>              Set backdrop gradient/pattern/wallpaper strength")
+    println("  forge --sidebar-side <left|right>         Place Explorer sidebar on left or right")
+    println("  forge --lang <name>                       Override syntax language (30 languages)")
+    println("  forge --profile <name>                    default|coding|writing|presentation")
+    println("  forge --chrome <full|compact|zen>         Override chrome layout density")
+    println("  forge --font-size <10..36>                Override monospace font size")
+    println("  forge --prefs                             Open Studio Drawer on Editor Settings tab")
+    println("  forge --palette                           Open Command Palette")
+    println("  forge --readonly                          Open files read-only")
+    println("  forge --check <file>                      Run static / compiler diagnostics on file")
+    println("  forge --fmt <file> [--write]              Format file to stdout (or in-place with --write)")
+    println("  forge --caps                              Print platform capability JSON")
+    println("  forge --smoke                             Run headless self-test")
+    println("  forge --headless --screenshot <out.png> [--dump-diag-json <out.json>] [file]")
+    println("  forge --version                           Print version")
+}
+
+fn print_caps_json() {
+    c := plat.platform_caps()
+    println("{\"bundle\":\"" + fcore.FORGE_BUNDLE_ID + "\",\"version\":\"" + fcore.FORGE_VERSION + "\",\"os\":\"" + c.os_name + "\",\"hosted\":" + fcore.sel_s(c.is_hosted, "true", "false") + ",\"xuos\":" + fcore.sel_s(c.is_xuos, "true", "false") + ",\"gpu\":\"" + c.gpu_backend + "\"}")
+}
+
+fn parse_file_loc(raw &string, out_path $&string, out_line $&int, out_col $&int) {
+    *out_path = *raw + ""
+    *out_line = 0
+    *out_col = 0
+    c1 := fcore.last_index_of_byte(raw, 58)
+    if c1 <= 1 { << }
+    tail1 := (*raw)[c1 + 1 : raw.len]
+    v1 := fcore.parse_int_def(&tail1, -1)
+    if v1 < 0 { << }
+    prefix := (*raw)[0:c1]
+    c0 := fcore.last_index_of_byte(&prefix, 58)
+    if c0 > 1 {
+        tail0 := prefix[c0 + 1 : prefix.len]
+        v0 := fcore.parse_int_def(&tail0, -1)
+        if v0 > 0 {
+            *out_path = prefix[0:c0]
+            *out_line = v0
+            *out_col = v1
+            <<
+        }
+    }
+    *out_path = prefix
+    *out_line = v1
+}
+
+fn sanitize_ipc_clip(s &string) string {
+    $out := ""
+    lim := fcore.clamp_i(s.len, 0, 48)
+    for i in 0:lim {
+        ch := (*s)[i] & 255
+        if ch == 59 || ch == 10 || ch == 13 { out.push_byte(32) }
+        else { out.push_byte(ch) }
+    }
+    << out
+}
+
+fn send_xuos_exit_reply(app &fapp.ForgeApp) {
+    thm := fcore.sel_s(app.theme.is_dark, "dark", "light")
+    $fp := "/tmp/hello.xu"
+    pi := app.active_pane_index()
+    if pi >= 0 { fp = app.panes[pi].doc.path + "" }
+    $reply := "theme=" + thm + ";path=" + fp
+    if app.ipc_clip.len > 0 {
+        sc := sanitize_ipc_clip(&app.ipc_clip)
+        if sc.len > 0 && reply.len + 6 + sc.len <= 128 {
+            reply = reply + ";clip=" + sc
+        }
+    }
+    if reply.len > 128 { reply = reply[0:128] }
+    _ := plat.bootstrap_native_send(&reply)
+}
+
+struct CliOptions {
+    root_dir string
+    open_files []string
+    is_smoke bool
+    is_headless bool
+    open_prefs bool
+    open_skin_studio bool
+    skin_subtab int
+    gen_hex string
+    open_palette bool
+    list_skins bool
+    skin_arg string
+    lang_arg string
+    export_skin string
+    read_only bool
+    shot_path string
+    diag_path string
+    check_file string
+    fmt_file string
+    fmt_write bool
+    early_exit bool
+}
+
+fn parse_cli_args(args &[]string, cfg $&fcore.ForgeConfig) CliOptions {
+    $opts := CliOptions{
+        root_dir: plat.platform_initial_cwd(),
+        open_files: []string{},
+        is_smoke: false,
+        is_headless: false,
+        open_prefs: false,
+        open_skin_studio: false,
+        skin_subtab: 0,
+        gen_hex: "",
+        open_palette: false,
+        list_skins: false,
+        skin_arg: "",
+        lang_arg: "",
+        export_skin: "",
+        read_only: false,
+        shot_path: "",
+        diag_path: "",
+        check_file: "",
+        fmt_file: "",
+        fmt_write: false,
+        early_exit: false
+    }
+    $i := 1
+    while i < args.len {
+        a := args[i]
+        if a == "--version" || a == "-v" {
+            println("Forge " + fcore.FORGE_VERSION)
+            opts.early_exit = true
+            << opts
+        }
+        if a == "--help" || a == "-h" {
+            print_help()
+            opts.early_exit = true
+            << opts
+        }
+        if a == "--caps" {
+            print_caps_json()
+            opts.early_exit = true
+            << opts
+        }
+        if a == "--smoke" { opts.is_smoke = true }
+        else if a == "--headless" { opts.is_headless = true }
+        else if a == "--prefs" { opts.open_prefs = true }
+        else if a == "--skin-studio" { opts.open_skin_studio = true }
+        else if a == "--skin-tab" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            tl := fcore.to_lower_ascii(&nv)
+            if tl == "palette" || tl == "1" { opts.skin_subtab = 1 }
+            else if tl == "surface" || tl == "2" { opts.skin_subtab = 2 }
+            else { opts.skin_subtab = 0 }
+        } else if a == "--generate-skin" && i + 1 < args.len {
+            i += 1
+            opts.gen_hex = args[i] + ""
+        } else if a == "--bg-style" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            cfg.skin_ov.bg_style = fcore.parse_bg_style(&nv)
+        } else if a == "--bg-image" && i + 1 < args.len {
+            i += 1
+            cfg.skin_ov.bg_image = args[i] + ""
+            cfg.skin_ov.bg_style = fcore.BG_IMAGE
+        } else if a == "--bg-strength" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            cfg.skin_ov.bg_strength = fcore.clamp_i(fcore.parse_int_def(&nv, 38), 0, 100)
+        } else if a == "--sidebar-side" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            sl := fcore.to_lower_ascii(&nv)
+            cfg.sidebar_right = sl == "right"
+        } else if a == "--lang" && i + 1 < args.len {
+            i += 1
+            opts.lang_arg = args[i] + ""
+        } else if a == "--palette" { opts.open_palette = true }
+        else if a == "--list-skins" { opts.list_skins = true }
+        else if a == "--readonly" { opts.read_only = true }
+        else if a == "--write" { opts.fmt_write = true }
+        else if a == "--dir" && i + 1 < args.len {
+            i += 1
+            opts.root_dir = args[i] + ""
+        } else if (a == "--theme" || a == "--skin") && i + 1 < args.len {
+            i += 1
+            opts.skin_arg = args[i] + ""
+            if !fcore.is_skin_file(&opts.skin_arg) {
+                cfg.theme_name = fcore.to_lower_ascii(&opts.skin_arg)
+            }
+        } else if a == "--export-skin" && i + 1 < args.len {
+            i += 1
+            opts.export_skin = args[i] + ""
+        } else if a == "--profile" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            _ := fcore.apply_profile_to_config(cfg, &nv)
+        } else if a == "--chrome" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            cfg.chrome_style = fcore.parse_chrome_style(&nv)
+        } else if a == "--font-size" && i + 1 < args.len {
+            i += 1
+            nv := args[i]
+            cfg.font_size = fcore.clamp_i(fcore.parse_int_def(&nv, cfg.font_size), 10, 36)
+        } else if a == "--screenshot" && i + 1 < args.len {
+            i += 1
+            opts.shot_path = args[i] + ""
+            opts.is_headless = true
+        } else if a == "--dump-diag-json" && i + 1 < args.len {
+            i += 1
+            opts.diag_path = args[i] + ""
+        } else if a == "--check" && i + 1 < args.len {
+            i += 1
+            opts.check_file = args[i] + ""
+        } else if a == "--fmt" && i + 1 < args.len {
+            i += 1
+            opts.fmt_file = args[i] + ""
+        } else if !fcore.starts_with(&a, "--") {
+            if plat.fs_is_dir(&a) { opts.root_dir = a + "" }
+            else { opts.open_files.push(a + "") }
+        }
+        i += 1
+    }
+    << opts
+}
+
+fn apply_skin_and_harmonize(app $&fapp.ForgeApp, skin_arg &string, gen_hex &string) {
+    if skin_arg.len > 0 {
+        _ := app.apply_skin_by_id_or_path(*skin_arg + "")
+    }
+    if gen_hex.len > 0 {
+        $grgb := -1
+        if fcore.parse_hex_rgb(gen_hex, $&grgb) {
+            app.set_skin_slot_rgb(fcore.SKIN_SLOT_ACCENT, grgb)
+            app.harmonize_from_accent()
+        }
+    }
+}
+
+fn init_workbench_session(cfg fcore.ForgeConfig, opts &CliOptions, fonts &frend.FontContext) fapp.ForgeApp {
+    $app := fapp.app_new(fcore.DEF_WIN_W, fcore.DEF_WIN_H, cfg, opts.root_dir + "")
+    apply_skin_and_harmonize($&app, &opts.skin_arg, &opts.gen_hex)
+    if opts.open_skin_studio {
+        app.prefs_open = true
+        app.prefs_tab = 0
+        app.skin_subtab = fcore.clamp_i(opts.skin_subtab, 0, 2)
+    } else if opts.open_prefs {
+        app.prefs_open = true
+        app.prefs_tab = 1
+    }
+    app.palette_open = opts.open_palette
+    if opts.open_files.len > 0 {
+        for i in 0:opts.open_files.len {
+            $fp := ""
+            $ln := 0
+            $cl := 0
+            parse_file_loc(&opts.open_files[i], $&fp, $&ln, $&cl)
+            app.open_file(fp, ln, cl, fonts)
+        }
+    } else {
+        app.new_xu_file()
+    }
+    if opts.read_only {
+        for i in 0:app.panes.len { app.panes[i].doc.read_only = true }
+    }
+    if opts.lang_arg.len > 0 {
+        lid := fsyn.parse_language_name(&opts.lang_arg)
+        for i in 0:app.panes.len { app.panes[i].set_language(lid) }
+    }
+    << app
+}
+
+fn dispatch_pointer_or_wheel(app $&fapp.ForgeApp, fonts $&frend.FontContext, ek int, ex int, ey int, ev int) bool {
+    if ek == 1 { << app.handle_pointer_move(ex, ey, fonts) }
+    if ek == 2 {
+        mods := (ev >> 16) & 0xFF
+        << app.handle_pointer_down(ex, ey, mods, fonts)
+    }
+    if ek == 3 {
+        app.handle_pointer_up()
+        << false
+    }
+    if ek == 7 { << app.handle_wheel(ex, ey, ev) }
+    << false
+}
+
+fn run_headless_or_smoke(cfg fcore.ForgeConfig, opts &CliOptions) int {
+    $fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, !opts.is_smoke)
+    $app := init_workbench_session(cfg, opts, &fonts)
+    $raster := plat.sw_raster_new(app.width, app.height)
+    app.render($&raster, $&fonts)
+    h_dark := raster.pixel_sample_hash()
+
+    if opts.shot_path.len > 0 && plat.platform_is_hosted() {
+        if !plat.host_desktop_save_png($&raster, &opts.shot_path) {
+            println("[FORGE] FAIL: could not write screenshot to " + opts.shot_path)
+            << 1
+        }
+        println("[FORGE] Saved screenshot: " + opts.shot_path)
+    }
+    if opts.diag_path.len > 0 && app.active_pane_index() >= 0 {
+        dj := app.panes[app.active_pane_index()].diagnostics_json()
+        if !plat.atomic_write_file(opts.diag_path + "", dj) {
+            println("[FORGE] FAIL: could not write diagnostics JSON to " + opts.diag_path)
+            << 1
+        }
+    }
+    if opts.is_smoke {
+        app.set_theme_by_name("paper-light")
+        app.render($&raster, $&fonts)
+        h_light := raster.pixel_sample_hash()
+
+        app.prefs_open = true
+        app.prefs_tab = 0
+        app.skin_subtab = 0
+        app.render($&raster, $&fonts)
+        h_studio := raster.pixel_sample_hash()
+
+        app.skin_subtab = 1
+        app.render($&raster, $&fonts)
+        h_pal_tab := raster.pixel_sample_hash()
+
+        app.skin_subtab = 2
+        app.render($&raster, $&fonts)
+        h_surf_tab := raster.pixel_sample_hash()
+
+        app.prefs_tab = 1
+        app.render($&raster, $&fonts)
+        h_prefs := raster.pixel_sample_hash()
+
+        app.prefs_open = false
+        app.palette_open = true
+        app.render($&raster, $&fonts)
+        h_pal := raster.pixel_sample_hash()
+
+        app.palette_open = false
+        _ := app.apply_skin_by_id_or_path("midnight-jade")
+        app.set_skin_slot_rgb(fcore.SKIN_SLOT_ACCENT, 0xF59E0B)
+        app.harmonize_from_accent()
+        app.cfg.skin_ov.bg_style = fcore.BG_DOTS
+        app.cfg.sidebar_right = true
+        app.refresh_effective_theme()
+        app.new_xu_file()
+        app.toggle_split()
+        app.render($&raster, $&fonts)
+        h_split := raster.pixel_sample_hash()
+
+        if h_dark == 0 || h_light == 0 || h_studio == 0 || h_pal_tab == 0 || h_surf_tab == 0 || h_prefs == 0 || h_pal == 0 || h_split == 0 ||
+           h_dark == h_light || h_light == h_studio || h_studio == h_pal_tab || h_pal_tab == h_surf_tab || h_studio == h_prefs || h_prefs == h_pal || h_dark == h_split {
+            println("[FORGE] SMOKE FAIL: invalid raster hash")
+            << 2
+        }
+        println("[FORGE] SMOKE PASS v" + fcore.FORGE_VERSION + " tabs=" + str(app.panes.len) + " skins=" + str(app.skins.len) + " h_dark=" + str(h_dark) + " h_light=" + str(h_light) + " h_studio=" + str(h_studio) + " h_pal_tab=" + str(h_pal_tab) + " h_surf_tab=" + str(h_surf_tab) + " h_split=" + str(h_split))
+    }
+    << 0
+}
+
+fn run_xuos_native() int {
+    $fw := fcore.DEF_WIN_W
+    $fh := fcore.DEF_WIN_H
+    _ := plat.fb_native_query_size($&fw, $&fh)
+    plat.set_fb_size(fw, fh)
+    mode_s := plat.sys_native_telemetry(6)
+    is_smoke := fcore.index_of(&mode_s, "smoke", 0) >= 0
+
+    $cfg := plat.platform_load_config()
+    cur_loc := plat.locale_native_get()
+    cfg.locale_tag = cur_loc + ""
+    $init_path := "/tmp/hello.xu"
+    $boot_ipc_ok := false
+    $ipc_clip := ""
+    for _ in 0:4 {
+        $tag := u64(0)
+        msg := plat.bootstrap_native_recv($&tag)
+        if msg.len == 0 { <- }
+        if tag == u64(0x58455831) && msg == "XEX-BOOT-CAP-OK!" {
+            boot_ipc_ok = true
+        } else if tag == u64(0x58415050) {
+            kvs := strings.split(&msg, ";")
+            for kv in kvs {
+                eq := fcore.index_of_byte(&kv, 61, 0)
+                if eq > 0 && eq + 1 < kv.len {
+                    k := kv[0:eq]
+                    v := kv[eq + 1 : kv.len]
+                    if k == "theme" {
+                        if v == "light" { cfg.theme_name = "paper-light" }
+                        else if v == "dark" { cfg.theme_name = "obsidian-dark" }
+                    } else if k == "path" && v.len > 1 {
+                        init_path = v + ""
+                    } else if k == "clip" && v.len > 0 {
+                        ipc_clip = v + ""
+                    }
+                }
+            }
+        }
+    }
+
+    $fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, !is_smoke)
+    $app := fapp.app_new(fw, fh, cfg, "/tmp")
+    app.boot_ipc_ok = boot_ipc_ok
+    app.ipc_clip = ipc_clip
+    app.open_file(init_path, 0, 0, &fonts)
+    $raster := plat.sw_raster_new(fw, fh)
+    if raster.fb_va == u64(0) {
+        println("[XUFORGE] failed to map zero-copy framebuffer")
+        << 1
+    }
+
+    app.render($&raster, $&fonts)
+    raster.present_rows_native(0, fh)
+    if is_smoke {
+        h1 := raster.pixel_sample_hash()
+        app.set_theme_by_name(fcore.sel_s(app.theme.is_dark, "paper-light", "obsidian-dark"))
+        app.render($&raster, $&fonts)
+        raster.present_rows_native(0, fh)
+        h2 := raster.pixel_sample_hash()
+
+        zcfb_ok := raster.fb_va != u64(0) && plat.try_read("/dev/fb0", "__RETIRED__") == "__RETIRED__"
+        $inp_probe := [32]u8{}
+        $ninp_ok := false
+        unsafe {
+            if plat.input_native_poll((($&inp_probe[0]) as *raw u8) as u64, 32) >= 0 &&
+               plat.try_read("/dev/input", "__RETIRED__") == "__RETIRED__" {
+                ninp_ok = true
+            }
+        }
+        zh := "zh-CN"
+        ja := "ja-JP"
+        fr := "fr-FR"
+        nloc_ok := cur_loc == "en-US" && !plat.locale_native_set(&zh) &&
+                   fi18n.tr_loc_str(&zh, "forge.title") == "天工" &&
+                   fi18n.tr_loc_str(&ja, "forge.btn_save") == "保存" &&
+                   fi18n.tr_loc_str(&fr, "forge.title") == "Forge"
+        npwr_ok := !plat.sys_native_power_ctrl(0)
+        $tcp_out := ""
+        tcp_w := "GET /"
+        nnet_ok := !plat.net_native_tcp_close() &&
+                   plat.net_native_tcp_read(16, $&tcp_out) == -4 &&
+                   plat.net_native_tcp_write(&tcp_w) == -4 &&
+                   plat.net_native_tcp_handle() == -4 &&
+                   plat.try_read("/dev/tcp", "__RETIRED__") == "__RETIRED__"
+        t0 := plat.sys_native_telemetry(0)
+        ntel_ok := fcore.index_of(&t0, "abi=xuos", 0) >= 0 && fcore.index_of(&mode_s, "smoke", 0) >= 0
+        nipc_ok := boot_ipc_ok
+
+        println("[XUFORGE] ABI=xuos zcfb=" + str(fcore.sel_i(zcfb_ok, 1, 0)) +
+                " ninp=" + str(fcore.sel_i(ninp_ok, 1, 0)) +
+                " nloc=" + str(fcore.sel_i(nloc_ok, 1, 0)) +
+                " npwr=" + str(fcore.sel_i(npwr_ok, 1, 0)) +
+                " nnet=" + str(fcore.sel_i(nnet_ok, 1, 0)) +
+                " ntel=" + str(fcore.sel_i(ntel_ok, 1, 0)) +
+                " nipc=" + str(fcore.sel_i(nipc_ok, 1, 0)) +
+                " h1=" + str(h1) + " h2=" + str(h2) + " OK")
+        if h1 == 0 || h1 == h2 || !zcfb_ok || !ninp_ok || !nloc_ok || !npwr_ok || !nnet_ok || !ntel_ok || !nipc_ok {
+            << 3
+        }
+        send_xuos_exit_reply(&app)
+        << 0
+    }
+
+    _ := plat.fb_native_set_cursor(0)
+    $ibuf := [256]u8{}
+    while !app.request_exit {
+        $got := 0
+        unsafe { got = plat.input_native_poll((($&ibuf[0]) as *raw u8) as u64, 256) }
+        $dirty := app.tick()
+        $off := 0
+        while off + 16 <= got {
+            ek := int(ibuf[off]) | (int(ibuf[off + 1]) << 8)
+            ex := int(ibuf[off + 4]) | (int(ibuf[off + 5]) << 8)
+            ey := int(ibuf[off + 8]) | (int(ibuf[off + 9]) << 8)
+            ev := int(ibuf[off + 12]) | (int(ibuf[off + 13]) << 8) | (int(ibuf[off + 14]) << 16) | (int(ibuf[off + 15]) << 24)
+            off += 16
+            if ek == 6 {
+                code := ev & 0xFFFF
+                mods := (ev >> 16) & 0xFF
+                if code >= 32 && code < 127 && (mods & (fcore.MOD_CMD | fcore.MOD_CTRL | fcore.MOD_ALT)) == 0 {
+                    s := fcore.ascii_char(code)
+                    if app.handle_text_input(&s, &fonts) { dirty = true }
+                } else if app.handle_key_down(code, mods, &fonts) { dirty = true }
+            } else if dispatch_pointer_or_wheel($&app, $&fonts, ek, ex, ey, ev) {
+                dirty = true
+            }
+        }
+        if dirty || app.needs_full_redraw {
+            raster.reset_dirty()
+            app.render($&raster, $&fonts)
+            raster.present_rows_native(0, fh)
+        } else {
+            plat.platform_sleep_ms(8)
+        }
+    }
+    send_xuos_exit_reply(&app)
+    << 0
+}
+
+fn main() {
+    if plat.platform_is_xuos() {
+        rc := run_xuos_native()
+        if rc != 0 { <<< rc }
+        <<
+    }
+
+    $cfg := plat.platform_load_config()
+    args := os.args()
+    opts := parse_cli_args(&args, $&cfg)
+    if opts.early_exit { << }
+
+    if opts.check_file.len > 0 {
+        body := plat.try_read(opts.check_file + "", "__MISSING__")
+        if body == "__MISSING__" {
+            println("forge: cannot read " + opts.check_file)
+            <<< 1
+        }
+        doc := ftext.doc_from_string(opts.check_file + "", &body, fsyn.detect_language(&opts.check_file))
+        res := ftools.analyze_document(&doc)
+        println(res.summary)
+        for di in 0:res.diags.len {
+            d := res.diags[di]
+            println("  " + opts.check_file + ":" + str(d.line) + ":" + str(d.col) + ": " + d.message)
+        }
+        if !res.ok { <<< 1 }
+        <<
+    }
+
+    if opts.fmt_file.len > 0 {
+        body := plat.try_read(opts.fmt_file + "", "__MISSING__")
+        if body == "__MISSING__" {
+            println("forge: cannot read " + opts.fmt_file)
+            <<< 1
+        }
+        lid := fsyn.detect_language(&opts.fmt_file)
+        out := ftools.format_source_text(lid, &body, cfg.tab_size, cfg.insert_spaces, cfg.trim_trailing_whitespace, cfg.final_newline)
+        if opts.fmt_write {
+            if !plat.atomic_write_file(opts.fmt_file + "", out) {
+                println("forge: failed to write " + opts.fmt_file)
+                <<< 1
+            }
+        } else {
+            println(out)
+        }
+        <<
+    }
+
+    if opts.list_skins {
+        $lapp := fapp.app_new(fcore.DEF_WIN_W, fcore.DEF_WIN_H, cfg, opts.root_dir + "")
+        for si in 0:lapp.skins.len {
+            sk := &lapp.skins[si]
+            sp := lapp.skin_paths[si] + ""
+            mode := fcore.sel_s(sk.is_dark, "dark", "light")
+            kind := fcore.sel_s(sk.is_custom, "custom", "builtin")
+            $line := sk.name + "  (" + mode + ", " + kind + ", r=" + str(sk.corner_radius) + ", tabs=" + fcore.tab_style_name(sk.tab_style) + ")  — " + sk.label
+            if sp.len > 0 { line = line + "  [" + sp + "]" }
+            println(line)
+        }
+        <<
+    }
+
+    if opts.export_skin.len > 0 {
+        $eapp := fapp.app_new(fcore.DEF_WIN_W, fcore.DEF_WIN_H, cfg, opts.root_dir + "")
+        apply_skin_and_harmonize($&eapp, &opts.skin_arg, &opts.gen_hex)
+        txt := fcore.serialize_skin_xun(&eapp.theme)
+        if !plat.atomic_write_file(opts.export_skin + "", txt) {
+            println("forge: failed to write skin to " + opts.export_skin)
+            <<< 1
+        }
+        println("Exported skin '" + eapp.theme.name + "' to " + opts.export_skin)
+        <<
+    }
+
+    if opts.is_smoke || opts.is_headless {
+        rc := run_headless_or_smoke(cfg, &opts)
+        if rc != 0 { <<< rc }
+        <<
+    }
+
+    $fonts := frend.font_context_new(cfg.font_size, cfg.line_height_pct, true)
+    $app := init_workbench_session(cfg, &opts, &fonts)
+
+    $win := plat.host_desktop_window_empty()
+    title := "天工 Forge"
+    if !plat.host_desktop_open($&win, &title, app.width, app.height) { <<< 1 }
+    $raster := plat.sw_raster_new(app.width, app.height)
+    app.render($&raster, $&fonts)
+    plat.host_desktop_present($&win, $&raster)
+
+    $req_exit := false
+    $last_cur_shape := -1
+    while !req_exit && !app.request_exit {
+        evs := plat.host_desktop_poll_events($&win, $&req_exit)
+        $dirty := app.tick()
+        $off := 0
+        while off + 16 <= evs.len {
+            ek := read_ev_i32(&evs, off)
+            ex := read_ev_i32(&evs, off + 4)
+            ey := read_ev_i32(&evs, off + 8)
+            ev := read_ev_i32(&evs, off + 12)
+            off += 16
+            if ek == 1 {
+                cshape := app.hover_cursor_shape(ex, ey)
+                if cshape != last_cur_shape {
+                    last_cur_shape = cshape
+                    plat.host_desktop_set_cursor($&win, cshape)
+                }
+            }
+            if ek == 6 {
+                code := ev & 0xFFFF
+                mods := (ev >> 16) & 0xFF
+                if app.handle_key_down(code, mods, &fonts) { dirty = true }
+            } else if ek == 8 {
+                $nw := app.width
+                $nh := app.height
+                if plat.host_desktop_window_size(&win, $&nw, $&nh) {
+                    plat.set_fb_size(nw, nh)
+                    plat.set_fb_dpr(plat.host_desktop_pixel_scale(&win))
+                    app.layout(nw, nh)
+                    app.needs_full_redraw = true
+                    dirty = true
+                }
+            } else if dispatch_pointer_or_wheel($&app, $&fonts, ek, ex, ey, ev) {
+                dirty = true
+            }
+        }
+        if win.pending_text.len > 0 {
+            for ti in 0:win.pending_text.len {
+                txt := win.pending_text[ti] + ""
+                if app.handle_text_input(&txt, &fonts) { dirty = true }
+            }
+            win.pending_text = []string{}
+        }
+        if dirty || app.needs_full_redraw {
+            raster.reset_dirty()
+            app.render($&raster, $&fonts)
+            pi := app.active_pane_index()
+            if pi >= 0 {
+                wt := app.panes[pi].doc.title + fcore.sel_s(app.panes[pi].doc.dirty, " * — Forge", " — Forge")
+                plat.host_desktop_set_title($&win, &wt)
+            }
+            dy0 := raster.dirty_y0
+            dy1 := raster.dirty_y1
+            plat.host_desktop_present_rows($&win, $&raster, dy0, dy1)
+        } else {
+            plat.platform_sleep_ms(8)
+        }
+    }
+    plat.host_desktop_close($&win)
+}

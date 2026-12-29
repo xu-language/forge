@@ -1,0 +1,258 @@
+@forge/platform
+$xuos
+
+fcore #forge/core
+#strings
+
+pub struct HostDesktopWindow {
+    pub active bool
+    pub rgba_valid bool
+    pub pending_text []string
+}
+
+static $g_fb_w int = fcore.DEF_WIN_W
+static $g_fb_h int = fcore.DEF_WIN_H
+
+fn fb_zerocopy_map() u64 { << xuos_ring_fb_map() }
+
+fn fb_zerocopy_present(y0 int, y1 int) bool { << xuos_ring_fb_present(y0, y1) }
+
+pub fn input_native_poll(buf_ptr u64, max_bytes int) int { << xuos_ring_input_poll(buf_ptr, max_bytes) }
+
+pub fn vfs_native_read_vmo(path &string) string { << xuos_vfs_read_vmo(path) }
+
+pub fn fb_native_set_cursor(shape int) bool { << xuos_fb_set_cursor(shape) }
+
+pub fn locale_native_get() string { << xuos_locale_get() }
+
+pub fn locale_native_set(loc &string) bool { << xuos_locale_set(loc) }
+
+pub fn sys_native_telemetry(kind int) string { << xuos_telemetry(kind) }
+
+pub fn sys_native_exec_subapp(cmdline &string) bool { << xuos_exec_subapp(cmdline) }
+
+pub fn sys_native_power_ctrl(op int) bool { << xuos_power_ctrl(op) }
+
+pub fn net_native_tcp_close() bool { << xuos_tcp_close() }
+
+pub fn net_native_tcp_read(max_bytes int, out $&string) int { << xuos_tcp_read(max_bytes, out) }
+
+pub fn net_native_tcp_write(data &string) int { << xuos_tcp_write(data) }
+
+pub fn net_native_tcp_handle() int { << xuos_tcp_handle() }
+
+pub fn bootstrap_native_recv(out_tag $&u64) string { << xuos_bootstrap_recv(out_tag) }
+
+pub fn bootstrap_native_send(msg &string) bool { << xuos_bootstrap_send(msg) }
+
+pub fn set_fb_size(w int, h int) {
+    cw := fcore.clamp_i(w, 64, 8192)
+    ch := fcore.clamp_i(h, 64, 8192)
+    unsafe {
+        g_fb_w = cw
+        g_fb_h = ch
+    }
+}
+
+pub fn set_fb_dpr(dpr int) { _ := dpr }
+
+pub fn fb_dpr() int { << 1 }
+
+pub fn fb_w() int { unsafe { << g_fb_w } }
+
+pub fn fb_h() int { unsafe { << g_fb_h } }
+
+pub fn fb_native_query_size(out_w $&int, out_h $&int) bool { << xuos_fb_query_size(out_w, out_h) }
+
+pub fn host_clipboard_get() string { << "" }
+
+pub fn host_clipboard_set(text &string) bool {
+    _ := text
+    << false
+}
+
+pub fn host_desktop_window_empty() HostDesktopWindow {
+    << HostDesktopWindow{active: false, rgba_valid: false, pending_text: []string{}}
+}
+
+pub fn host_desktop_pixel_scale(h &HostDesktopWindow) int {
+    _ := h
+    << 1
+}
+
+pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) bool {
+    _ := h
+    _ := title
+    _ := w
+    _ := h_px
+    << false
+}
+
+pub fn host_desktop_window_size(h &HostDesktopWindow, out_w $&int, out_h $&int) bool {
+    _ := h
+    *out_w = fb_w()
+    *out_h = fb_h()
+    << false
+}
+
+pub fn host_desktop_set_title(h $&HostDesktopWindow, title &string) {
+    _ := h
+    _ := title
+}
+
+pub fn host_desktop_minimize(h $&HostDesktopWindow) { _ := h }
+
+pub fn host_desktop_toggle_maximize(h $&HostDesktopWindow) bool {
+    _ := h
+    << false
+}
+
+pub fn host_desktop_set_cursor(h $&HostDesktopWindow, shape int) {
+    _ := h
+    _ := fb_native_set_cursor(shape)
+}
+
+pub fn host_desktop_close(h $&HostDesktopWindow) { h.active = false }
+
+pub fn host_desktop_present_rows(h $&HostDesktopWindow, raster $&SwRaster, src_y0 int, src_y1 int) {
+    _ := h
+    _ := raster
+    _ := src_y0
+    _ := src_y1
+}
+
+pub fn host_desktop_present(h $&HostDesktopWindow, raster $&SwRaster) {
+    _ := h
+    _ := raster
+}
+
+pub fn host_desktop_encode_png_bytes(raster $&SwRaster) string {
+    _ := raster
+    << ""
+}
+
+pub fn host_desktop_encode_png_base64(raster $&SwRaster) string {
+    _ := raster
+    << ""
+}
+
+pub fn host_desktop_save_png(raster $&SwRaster, path &string) bool {
+    _ := raster
+    _ := path
+    << false
+}
+
+pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
+    _ := h
+    _ := req_exit
+    << ""
+}
+
+pub fn platform_gpu_status() string { << "xuos-vmo" }
+
+pub fn platform_sleep_ms(ms int) { xuos_sleep_ms(ms) }
+
+pub fn fs_exists(path &string) bool {
+    if fs_is_dir(path) { << true }
+    sentinel := "__XUOS_NO_FILE__"
+    << try_read(*path + "", sentinel + "") != sentinel
+}
+
+pub fn fs_is_dir(path &string) bool {
+    << *path == "/" || *path == "/tmp" || *path == "/etc" || *path == "/bin" ||
+       *path == "/Volumes/NVMe" || *path == "/Volumes/SATA"
+}
+
+pub fn fs_stat_size(path &string) int {
+    sentinel := "__XUOS_NO_FILE__"
+    data := try_read(*path + "", sentinel + "")
+    if data == sentinel { << -1 }
+    << data.len
+}
+
+pub fn fs_list_dir(path &string) []DirEntryItem {
+    raw := sys_native_telemetry(1)
+    $out := []DirEntryItem{}
+    if raw.len == 0 { << out }
+    $pfx := *path + ""
+    if !fcore.ends_with(&pfx, "/") { pfx = pfx + "/" }
+    lines := strings.split(&raw, "\n")
+    for i in 0:lines.len {
+        ln := lines[i]
+        ti := fcore.index_of_byte(&ln, 9, 0)
+        $fp := ln + ""
+        $sz := 0
+        if ti >= 0 {
+            fp = ln[0:ti]
+            sz_s := ln[ti + 1 : ln.len]
+            sz = fcore.parse_int_def(&sz_s, 0)
+        }
+        if fcore.starts_with(&fp, pfx + "") && fp.len > pfx.len {
+            rest := fp[pfx.len : fp.len]
+            if fcore.index_of_byte(&rest, 47, 0) < 0 {
+                out.push(DirEntryItem{name: rest, is_dir: false, size: sz})
+            } else if fcore.ends_with(&rest, "/") {
+                dnm := rest[0 : rest.len - 1]
+                if fcore.index_of_byte(&dnm, 47, 0) < 0 {
+                    out.push(DirEntryItem{name: dnm, is_dir: true, size: 0})
+                }
+            }
+        }
+    }
+    << out
+}
+
+pub fn fs_mkdir(path &string) bool {
+    _ := path
+    << false
+}
+
+pub fn fs_remove(path &string) bool {
+    _ := path
+    << false
+}
+
+pub fn fs_rename(src &string, dst &string) bool {
+    _ := src
+    _ := dst
+    << false
+}
+
+pub fn find_xu_compiler() string { << "/bin/xu" }
+
+pub fn exec_external_cmd(
+    prog_path &string,
+    argv &[]string,
+    cwd &string,
+    out_stdout $&string,
+    out_stderr $&string
+) int {
+    _ := cwd
+    *out_stdout = ""
+    *out_stderr = ""
+    $cmdline := *prog_path + ""
+    for i in 0:argv.len {
+        cmdline = cmdline + " " + argv[i]
+    }
+    if !sys_native_exec_subapp(&cmdline) {
+        *out_stderr = "xuos: exec_subapp denied or failed"
+        << -1
+    }
+    out := sys_native_telemetry(2)
+    *out_stdout = out + ""
+    $exit_code := 0
+    lines := strings.split(&out, "\n")
+    for i in 0:lines.len {
+        tr := strings.trim_space(&lines[i])
+        if fcore.starts_with(&tr, "exit=") {
+            sub := tr[5 : tr.len]
+            exit_code = fcore.parse_int_def(&sub, 0)
+        }
+    }
+    << exit_code
+}
+
+pub fn platform_load_bg_image(path &string) BgImage {
+    _ := path
+    << bg_image_empty()
+}

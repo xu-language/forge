@@ -1,0 +1,48 @@
+# Forge Custom Skin — Sakura Glass (Editorial Rose-Ivory Light)
+# Edit any token below and press Cmd+S inside Forge for live hot-reload.
+
+[meta]
+id = "sakura-glass"
+name = "Sakura Glass"
+author = "Forge"
+mode = "light"
+
+[material]
+corner_radius = 10
+tab_style = "pill"
+density = "spacious"
+border_contrast = "subtle"
+active_line_style = "frame"
+
+[colors]
+canvas_bg = "#FFF9FB"
+surface_bg = "#F9EEF2"
+elevated_bg = "#F4E4EA"
+gutter_bg = "#FCF3F6"
+cur_line_bg = "#FCEEF3"
+border_rgb = "#E5C6D2"
+fg_rgb = "#2D1A23"
+muted_rgb = "#7F5D6D"
+cursor_rgb = "#DB2777"
+selection_bg = "#F9CFE1"
+accent_rgb = "#DB2777"
+indent_guide_rgb = "#F1DCE4"
+match_bg = "#FEF08A"
+cur_match_bg = "#F59E0B"
+bracket_bg = "#F5D0FE"
+diag_err_rgb = "#BE123C"
+diag_warn_rgb = "#B45309"
+diag_ok_rgb = "#047857"
+tok_kw = "#BE185D"
+tok_type = "#0F766E"
+tok_fn = "#7E22CE"
+tok_str = "#047857"
+tok_num = "#B45309"
+tok_cmt = "#8D6D7B"
+tok_op = "#9D174D"
+tok_own = "#A21CAF"
+tok_anno = "#0369A1"
+tok_mod = "#0F766E"
+tok_punc = "#715261"
+tok_heading = "#BE185D"
+tok_key = "#0369A1"

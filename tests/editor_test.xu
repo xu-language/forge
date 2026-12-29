@@ -1,0 +1,385 @@
+@main
+
+fcore #forge/core
+ftext #forge/text
+fsyn #forge/syntax
+fsrch #forge/search
+ftools #forge/tools
+
+struct Suite {
+    passed int
+    failed int
+}
+
+fn (s $&Suite) check(cond bool, msg string) {
+    if cond { s.passed += 1 }
+    else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn test_piece_table(s $&Suite) {
+    raw := "line0\nline1\nline2"
+    $pt := ftext.piece_table_from_text(&raw)
+    s.check(pt.line_count() == 3, "initial line count == 3")
+    s.check(pt.line_text(0) == "line0" && pt.line_text(2) == "line2", "initial line text")
+
+    ins := "ABC"
+    pt.insert(6, &ins) // before line1
+    s.check(pt.line_text(1) == "ABCline1", "insert at line start")
+    // Sequential append coalescing
+    d := "D"
+    e := "E"
+    p_before := pt.pieces.len
+    pt.insert(9, &d)
+    pt.insert(10, &e)
+    s.check(pt.pieces.len == p_before, "sequential add_buf insert coalesces")
+    s.check(pt.line_text(1) == "ABCDEline1", "coalesced insert text matches")
+
+    pt.delete_range(6, 11)
+    s.check(pt.slice(0, pt.total_len) == raw, "delete restores exact original")
+
+    // Mid-piece split & cross-piece newline delete
+    nl_ins := "X\nY"
+    pt.insert(2, &nl_ins)
+    s.check(pt.line_count() == 4, "inserting newline increments line count")
+    s.check(pt.line_text(0) == "liX" && pt.line_text(1) == "Yne0", "split line content")
+    $r := 0
+    $c := 0
+    pt.offset_to_line_col(pt.line_col_to_offset(2, 3), $&r, $&c)
+    s.check(r == 2 && c == 3, "line_col <-> offset roundtrip")
+
+    // 5000-line stress test
+    $big := ""
+    for i in 0:5000 { big = big + "row_" + str(i) + "\n" }
+    $pt_big := ftext.piece_table_from_text(&big)
+    s.check(pt_big.line_count() == 5001, "5000-line count accurate")
+    s.check(pt_big.line_text(4999) == "row_4999", "5000-line tail lookup")
+    pt_big.insert(pt_big.line_start_offset(2500), &"MID\n")
+    s.check(pt_big.line_count() == 5002 && pt_big.line_text(2500) == "MID", "5000-line mid insert")
+}
+
+fn test_unicode_and_doc(s $&Suite) {
+    ln := "\t天工hi"
+    s.check(fcore.line_visual_col(&ln, 1, 4) == 4, "tab advances to col 4")
+    s.check(fcore.line_visual_col(&ln, 7, 4) == 8, "2 CJK chars take 4 visual cols")
+    s.check(fcore.visual_col_to_byte(&ln, 8, 4) == 7, "visual_col_to_byte lands on 'h'")
+    s.check(fcore.utf8_prev_char_start(&ln, 4) == 1, "utf8_prev_char_start steps over CJK rune")
+
+    $doc := ftext.doc_from_string("a.xu", &"hello world", fsyn.LANG_XU)
+    doc.set_cursor_pos(11, false)
+    doc.insert_text(&"!", false, 4, true)
+    doc.insert_text(&"!", false, 4, true)
+    s.check(doc.dirty && doc.table.slice(0, doc.table.total_len) == "hello world!!", "insert edits text and marks dirty")
+    s.check(doc.undo(), "undo succeeds")
+    s.check(doc.table.slice(0, doc.table.total_len) == "hello world", "coalesced undo restores word")
+    s.check(doc.redo(), "redo succeeds")
+    s.check(doc.table.slice(0, doc.table.total_len) == "hello world!!", "redo restores coalesced edit")
+
+    // Auto-close pairs & skip-over
+    $dp := ftext.doc_from_string("p.xu", &"", fsyn.LANG_XU)
+    dp.insert_text(&"(", true, 4, true)
+    s.check(dp.table.slice(0, dp.table.total_len) == "()" && dp.primary_col() == 1, "auto-close () places cursor inside")
+    dp.insert_text(&")", true, 4, true)
+    s.check(dp.table.slice(0, dp.table.total_len) == "()" && dp.primary_col() == 2, "skip-over closing )")
+
+    // Multi-cursor Cmd+D
+    $dm := ftext.doc_from_string("m.xu", &"foo bar foo baz foo", fsyn.LANG_XU)
+    dm.set_cursor_pos(1, false)
+    s.check(dm.add_next_occurrence(), "first Cmd+D selects word")
+    s.check(dm.add_next_occurrence(), "second Cmd+D adds 2nd cursor")
+    s.check(dm.cursors.len == 2, "2 cursors active")
+    dm.insert_text(&"qux", false, 4, true)
+    s.check(dm.table.slice(0, dm.table.total_len) == "qux bar qux baz foo", "multi-cursor replaces both occurrences")
+
+    // Comment toggle & line ops
+    $dc := ftext.doc_from_string("c.xu", &"a := 1\nb := 2", fsyn.LANG_XU)
+    dc.select_all()
+    dc.toggle_line_comment("//")
+    s.check(dc.line_text(0) == "// a := 1" && dc.line_text(1) == "// b := 2", "toggle comments adds //")
+    dc.toggle_line_comment("//")
+    s.check(dc.line_text(0) == "a := 1" && dc.line_text(1) == "b := 2", "toggle comments removes //")
+
+    // CRLF preservation
+    $dcrlf := ftext.doc_from_string("w.txt", &"a\r\nb\r\n", fsyn.LANG_PLAIN)
+    s.check(dcrlf.crlf, "detected CRLF input")
+    s.check(dcrlf.serialize_for_save(false, true) == "a\r\nb\r\n", "CRLF preserved on save")
+}
+
+fn test_syntax_search_tools(s $&Suite) {
+    $in_blk := false
+    spans := fsyn.lex_xu_line(&"fn main() int { // comment", $&in_blk)
+    s.check(spans.len >= 5 && spans[0].kind == fsyn.TOK_KW && spans[1].kind == fsyn.TOK_FN, "Xu lexer tags fn kw & call")
+    s.check(!in_blk, "line comment does not open block comment")
+    _ := fsyn.lex_xu_line(&"/* start block", $&in_blk)
+    s.check(in_blk, "block comment state propagates across lines")
+    spans2 := fsyn.lex_xu_line(&"still comment */ fn ok() {}", $&in_blk)
+    s.check(!in_blk && spans2[0].kind == fsyn.TOK_CMT, "block comment closes cleanly")
+
+    doc := ftext.doc_from_string("b.xu", &"fn f() {\n    x := \"}\"\n    << (1 + 2)\n}", fsyn.LANG_XU)
+    s.check(fsyn.find_matching_bracket(&doc, 7) == doc.table.total_len - 1, "bracket match skips } inside string")
+
+    // Search & Replace All
+    $ds := ftext.doc_from_string("s.txt", &"Cat cat catalog CAT", fsyn.LANG_PLAIN)
+    opts_ci := fsrch.SearchOptions{case_sensitive: false, whole_word: true}
+    hits := fsrch.find_all_matches(&ds, &"cat", &opts_ci)
+    s.check(hits.len == 3, "whole-word case-insensitive ignores catalog")
+    replaced := fsrch.replace_all_text($&ds, &"cat", &"dog", &opts_ci)
+    s.check(replaced == 3 && ds.table.slice(0, ds.table.total_len) == "dog dog catalog dog", "replace_all replaces whole words")
+    s.check(ds.undo() && ds.table.slice(0, ds.table.total_len) == "Cat cat catalog CAT", "replace_all is a single undo step")
+
+    // Analyzer & Brace-aware formatter
+    bad := ftext.doc_from_string("bad.xu", &"fn main() {\n    x := 1\n", fsyn.LANG_XU)
+    ares := ftools.analyze_document(&bad)
+    s.check(!ares.ok && ares.diags.len >= 1, "analyzer detects unclosed brace")
+
+    messy := "fn main() {\ns := \"}\"\nif true {\nprintln(s)\n}\n}\n"
+    fmt := ftools.format_source_text(fsyn.LANG_XU, &messy, 4, true, true, true)
+    s.check(fcore.index_of(&fmt, "    if true {\n        println(s)\n    }", 0) >= 0, "formatter indents ignoring } inside string")
+}
+
+fn test_config_roundtrip(s $&Suite) {
+    $cfg := fcore.config_default()
+    cfg.theme_name = "dracula"
+    cfg.font_size = 18
+    cfg.relative_line_numbers = true
+    cfg.show_minimap = false
+    cfg.tab_size = 2
+    cfg.custom_accent = 0x38BDF8
+    cfg.skin_ov.corner_radius = 10
+    cfg.skin_ov.tab_style = fcore.TAB_STYLE_PILL
+    cfg.skin_ov.density = fcore.DENSITY_SPACIOUS
+    fcore.skin_overrides_set_slot($&cfg.skin_ov, fcore.SKIN_SLOT_KW, 0xFF5370)
+    cfg.sidebar_right = true
+    cfg.studio_docked = false
+    cfg.lock_skin_geometry = true
+    ser := fcore.serialize_config_xun(&cfg)
+    $cfg2 := fcore.parse_config_xun(&ser)
+    s.check(cfg2.theme_name == "dracula" && cfg2.font_size == 18, "config roundtrip theme & font")
+    s.check(cfg2.relative_line_numbers && !cfg2.show_minimap && cfg2.tab_size == 2, "config roundtrip toggles & tab_size")
+    s.check(cfg2.custom_accent == 0x38BDF8, "config roundtrip custom_accent hex")
+    s.check(cfg2.skin_ov.corner_radius == 10 && cfg2.skin_ov.tab_style == fcore.TAB_STYLE_PILL && cfg2.skin_ov.density == fcore.DENSITY_SPACIOUS && fcore.skin_overrides_get_slot(&cfg2.skin_ov, fcore.SKIN_SLOT_KW) == 0xFF5370, "config roundtrip skin material & slot overrides")
+    s.check(cfg2.sidebar_right && !cfg2.studio_docked && cfg2.lock_skin_geometry, "config roundtrip flexible layout flags")
+    s.check(fcore.apply_profile_to_config($&cfg2, &"writing") && cfg2.chrome_style == fcore.CHROME_ZEN, "apply writing profile")
+}
+
+fn test_hsl_and_harmony(s $&Suite) {
+    $h := 0
+    $sat := 0
+    $l := 0
+    fcore.rgb_to_hsl(0xFF0000, $&h, $&sat, $&l)
+    s.check(h == 0 && sat == 100 && l == 50, "red -> HSL(0,100,50)")
+    fcore.rgb_to_hsl(0x00FF00, $&h, $&sat, $&l)
+    s.check(h == 120 && sat == 100 && l == 50, "green -> HSL(120,100,50)")
+    s.check(fcore.hsl_to_rgb(240, 100, 50) == 0x0000FF, "HSL(240,100,50) -> blue")
+    s.check(fcore.hsl_to_rgb(0, 0, 100) == 0xFFFFFF, "HSL white")
+
+    hd := fcore.generate_harmonized_skin(0x8B5CF6, true, "Violet Dark")
+    hl := fcore.generate_harmonized_skin(0x8B5CF6, false, "Violet Light")
+    s.check(hd.is_dark && !hl.is_dark, "harmonize dark vs light polarity")
+    s.check(fcore.contrast_fg_for(hd.canvas_bg) == 0xFFFFFF && fcore.contrast_fg_for(hl.canvas_bg) == 0x111827, "harmonized canvas contrast")
+    inv := fcore.invert_skin_mode(&hd)
+    s.check(!inv.is_dark && inv.corner_radius == hd.corner_radius, "invert flips polarity preserving radius")
+}
+
+fn test_skins_and_paths(s $&Suite) {
+    names := fcore.builtin_theme_names()
+    s.check(names.len == 10, "10 built-in skins registered")
+    s.check(fcore.contrast_fg_for(0x0B0A0F) == 0xFFFFFF, "dark bg uses white fg")
+    s.check(fcore.contrast_fg_for(0xFAF6EE) == 0x111827, "light bg uses dark fg")
+    s.check(fcore.contrast_fg_for(0xFABD2F) == 0x111827, "bright amber bg uses dark fg")
+
+    s.check(fcore.normalize_rel_path(&"./main.xu") == "main.xu", "normalize strips leading ./")
+    s.check(fcore.normalize_rel_path(&"././core/skin.xu") == "core/skin.xu", "normalize strips repeated ./")
+    s.check(fcore.is_skin_file(&"skins/sakura-glass.skin.xun"), "detects .skin.xun")
+    s.check(!fcore.is_skin_file(&"config.xun"), "config.xun is not a skin file")
+    s.check(fcore.sanitize_skin_id(&"My Cool Skin!!") == "my-cool-skin", "sanitize_skin_id normalizes")
+
+    // .skin.xun parse / serialize roundtrip & auto-derivation + [surface]/[typography]
+    minimal := "name = \"Test Jade\"\nmode = \"dark\"\ncorner_radius = 9\ntab_style = \"pill\"\ndensity = \"spacious\"\nbg_style = \"grid\"\nbg_strength = 55\nscrollbar_style = \"thin\"\ngutter_style = \"minimal\"\nmono_font = \"custom.ttf\"\ncanvas_bg = \"#102024\"\nsurface_bg = \"#183036\"\naccent_rgb = \"#2DD4BF\"\ntok_kw = \"#F472B6\"\n"
+    $fid := "test-jade"
+    parsed := fcore.parse_skin_xun(&minimal, &fid)
+    s.check(parsed.is_custom && parsed.label == "Test Jade" && parsed.corner_radius == 9, "parse_skin_xun meta & radius")
+    s.check(parsed.tab_style == fcore.TAB_STYLE_PILL && parsed.density == fcore.DENSITY_SPACIOUS, "parse_skin_xun material tokens")
+    s.check(parsed.bg_style == fcore.BG_GRID && parsed.bg_strength == 55 && parsed.scrollbar_style == fcore.SCROLLBAR_THIN && parsed.gutter_style == fcore.GUTTER_MINIMAL && parsed.mono_font == "custom.ttf", "parse_skin_xun surface & typography")
+    s.check(parsed.canvas_bg == 0x102024 && parsed.accent_rgb == 0x2DD4BF && parsed.tok_kw == 0xF472B6, "parse_skin_xun colors")
+    s.check(parsed.gutter_bg != parsed.canvas_bg && parsed.gutter_bg != parsed.surface_bg, "minimal skin auto-derives gutter_bg")
+
+    rt_raw := fcore.serialize_skin_xun(&parsed)
+    parsed2 := fcore.parse_skin_xun(&rt_raw, &fid)
+    s.check(parsed2.canvas_bg == parsed.canvas_bg && parsed2.accent_rgb == parsed.accent_rgb && parsed2.tab_style == parsed.tab_style && parsed2.bg_style == parsed.bg_style && parsed2.mono_font == "custom.ttf", "skin.xun serialize roundtrip")
+}
+
+fn has_span_kind(spans &[]fsyn.TokenSpan, want_kind int) bool {
+    for i in 0:spans.len {
+        if spans[i].kind == want_kind { << true }
+    }
+    << false
+}
+
+fn test_multilang_highlighting(s $&Suite) {
+    // Detection by extension, basename, and shebang
+    s.check(fsyn.detect_language(&"Dockerfile") == fsyn.LANG_DOCKERFILE, "detect Dockerfile")
+    s.check(fsyn.detect_language(&"Dockerfile.prod") == fsyn.LANG_DOCKERFILE, "detect Dockerfile.prod")
+    s.check(fsyn.detect_language(&"CMakeLists.txt") == fsyn.LANG_MAKEFILE, "detect CMakeLists.txt")
+    s.check(fsyn.detect_language(&"main.ts") == fsyn.LANG_TS, "detect TypeScript")
+    s.check(fsyn.detect_language(&"engine.cpp") == fsyn.LANG_CPP, "detect C++")
+    s.check(fsyn.detect_language(&"build.zig") == fsyn.LANG_ZIG, "detect Zig")
+    s.check(fsyn.detect_language(&"schema.sql") == fsyn.LANG_SQL, "detect SQL")
+    s.check(fsyn.detect_language(&"index.html") == fsyn.LANG_HTML, "detect HTML")
+    s.check(fsyn.detect_language(&"style.scss") == fsyn.LANG_CSS, "detect SCSS/CSS")
+    s.check(fsyn.detect_language(&"ci.yaml") == fsyn.LANG_YAML, "detect YAML")
+    s.check(fsyn.detect_language(&"init.lua") == fsyn.LANG_LUA, "detect Lua")
+    s.check(fsyn.detect_language(&"Gemfile") == fsyn.LANG_RUBY, "detect Gemfile")
+    s.check(fsyn.detect_language(&"app.php") == fsyn.LANG_PHP, "detect PHP")
+    s.check(fsyn.detect_language(&"fix.patch") == fsyn.LANG_DIFF, "detect Diff/Patch")
+    s.check(fsyn.detect_language(&"boot.asm") == fsyn.LANG_ASM, "detect Assembly")
+    s.check(fsyn.detect_language(&"shader.wgsl") == fsyn.LANG_GLSL, "detect WGSL/GLSL")
+    s.check(fsyn.detect_language_with_head(&"run_tool", &"#!/usr/bin/env python3") == fsyn.LANG_PYTHON, "shebang detects Python")
+    s.check(fsyn.detect_language_with_head(&"deploy", &"#!/bin/bash") == fsyn.LANG_SHELL, "shebang detects Shell")
+    s.check(fsyn.parse_language_name(&"rs") == fsyn.LANG_RUST && fsyn.parse_language_name(&"tsx") == fsyn.LANG_TS, "parse_language_name aliases")
+
+    // Python docstring & decorator
+    $py_st := fsyn.LEX_NORMAL
+    py_dec := fsyn.lex_line_state(fsyn.LANG_PYTHON, &"@staticmethod", $&py_st)
+    s.check(has_span_kind(&py_dec, fsyn.TOK_ANNO), "Python decorator")
+    py_def := fsyn.lex_line_state(fsyn.LANG_PYTHON, &"def greet(self, name: str):", $&py_st)
+    s.check(has_span_kind(&py_def, fsyn.TOK_KW) && has_span_kind(&py_def, fsyn.TOK_OWN) && has_span_kind(&py_def, fsyn.TOK_TYPE) && has_span_kind(&py_def, fsyn.TOK_FN), "Python def/self/type/fn")
+    _ := fsyn.lex_line_state(fsyn.LANG_PYTHON, &"\"\"\"start docstring", $&py_st)
+    s.check(py_st == fsyn.LEX_PY_DQ3, "Python triple-quote opens multiline state")
+    py_mid := fsyn.lex_line_state(fsyn.LANG_PYTHON, &"still inside docstring", $&py_st)
+    s.check(py_mid.len == 1 && py_mid[0].kind == fsyn.TOK_STR && py_st == fsyn.LEX_PY_DQ3, "Python docstring propagates")
+    _ := fsyn.lex_line_state(fsyn.LANG_PYTHON, &"end docstring\"\"\"", $&py_st)
+    s.check(py_st == fsyn.LEX_NORMAL, "Python triple-quote closes")
+
+    // Rust attribute, lifetime, macro
+    $rs_st := fsyn.LEX_NORMAL
+    rs_attr := fsyn.lex_line_state(fsyn.LANG_RUST, &"#[derive(Debug)]", $&rs_st)
+    s.check(has_span_kind(&rs_attr, fsyn.TOK_ANNO), "Rust attribute")
+    rs_line := fsyn.lex_line_state(fsyn.LANG_RUST, &"fn foo<'a>(x: usize) { println!(\"hi\"); }", $&rs_st)
+    s.check(has_span_kind(&rs_line, fsyn.TOK_OWN) && has_span_kind(&rs_line, fsyn.TOK_TYPE) && has_span_kind(&rs_line, fsyn.TOK_ANNO), "Rust lifetime/type/macro")
+
+    // C++ preprocessor, TypeScript backtick multiline
+    $cpp_st := fsyn.LEX_NORMAL
+    cpp_inc := fsyn.lex_line_state(fsyn.LANG_CPP, &"#include <vector>", $&cpp_st)
+    s.check(has_span_kind(&cpp_inc, fsyn.TOK_MOD) && has_span_kind(&cpp_inc, fsyn.TOK_STR), "C++ include directive")
+    $ts_st := fsyn.LEX_NORMAL
+    _ := fsyn.lex_line_state(fsyn.LANG_TS, &"const msg = `hello", $&ts_st)
+    s.check(ts_st == fsyn.LEX_BACKTICK, "TS backtick opens multiline state")
+    _ := fsyn.lex_line_state(fsyn.LANG_TS, &"world`;", $&ts_st)
+    s.check(ts_st == fsyn.LEX_NORMAL, "TS backtick closes")
+
+    // SQL, HTML, CSS, YAML, Lua, Diff, ASM, Dockerfile
+    $sql_st := fsyn.LEX_NORMAL
+    sql_sp := fsyn.lex_line_state(fsyn.LANG_SQL, &"select id, name from users -- all", $&sql_st)
+    s.check(has_span_kind(&sql_sp, fsyn.TOK_KW) && has_span_kind(&sql_sp, fsyn.TOK_CMT), "SQL case-insensitive kw & comment")
+    $html_st := fsyn.LEX_NORMAL
+    html_sp := fsyn.lex_line_state(fsyn.LANG_HTML, &"<div class=\"hero\">&amp;</div>", $&html_st)
+    s.check(has_span_kind(&html_sp, fsyn.TOK_KW) && has_span_kind(&html_sp, fsyn.TOK_KEY) && has_span_kind(&html_sp, fsyn.TOK_STR) && has_span_kind(&html_sp, fsyn.TOK_OWN), "HTML tag/attr/str/entity")
+    _ := fsyn.lex_line_state(fsyn.LANG_HTML, &"<!-- comment", $&html_st)
+    s.check(html_st == fsyn.LEX_HTML_CMT, "HTML multiline comment state")
+    _ := fsyn.lex_line_state(fsyn.LANG_HTML, &"end -->", $&html_st)
+    s.check(html_st == fsyn.LEX_NORMAL, "HTML comment closes")
+    $css_st := fsyn.LEX_NORMAL
+    css_sp := fsyn.lex_line_state(fsyn.LANG_CSS, &".card { color: #E11D48; padding: 14px !important; }", $&css_st)
+    s.check(has_span_kind(&css_sp, fsyn.TOK_FN) && has_span_kind(&css_sp, fsyn.TOK_KEY) && has_span_kind(&css_sp, fsyn.TOK_NUM) && has_span_kind(&css_sp, fsyn.TOK_KW), "CSS selector/prop/hex/important")
+    $yml_st := fsyn.LEX_NORMAL
+    yml_sp := fsyn.lex_line_state(fsyn.LANG_YAML, &"enabled: true # flag", $&yml_st)
+    s.check(has_span_kind(&yml_sp, fsyn.TOK_KEY) && has_span_kind(&yml_sp, fsyn.TOK_KW) && has_span_kind(&yml_sp, fsyn.TOK_CMT), "YAML key/bool/comment")
+    $lua_st := fsyn.LEX_NORMAL
+    _ := fsyn.lex_line_state(fsyn.LANG_LUA, &"--[[ block", $&lua_st)
+    s.check(lua_st == fsyn.LEX_LUA_CMT, "Lua block comment opens")
+    _ := fsyn.lex_line_state(fsyn.LANG_LUA, &"end ]]", $&lua_st)
+    s.check(lua_st == fsyn.LEX_NORMAL, "Lua block comment closes")
+    $df_st := fsyn.LEX_NORMAL
+    df_add := fsyn.lex_line_state(fsyn.LANG_DIFF, &"+added line", $&df_st)
+    df_hunk := fsyn.lex_line_state(fsyn.LANG_DIFF, &"@@ -1,2 +1,2 @@", $&df_st)
+    s.check(has_span_kind(&df_add, fsyn.TOK_STR) && has_span_kind(&df_hunk, fsyn.TOK_ANNO), "Diff added/hunk")
+    $asm_st := fsyn.LEX_NORMAL
+    asm_sp := fsyn.lex_line_state(fsyn.LANG_ASM, &"_start: mov rax, 0x10 ; init", $&asm_st)
+    s.check(has_span_kind(&asm_sp, fsyn.TOK_HEADING) && has_span_kind(&asm_sp, fsyn.TOK_KW) && has_span_kind(&asm_sp, fsyn.TOK_OWN) && has_span_kind(&asm_sp, fsyn.TOK_NUM) && has_span_kind(&asm_sp, fsyn.TOK_CMT), "ASM label/op/reg/num/cmt")
+    $dk_st := fsyn.LEX_NORMAL
+    dk_sp := fsyn.lex_line_state(fsyn.LANG_DOCKERFILE, &"COPY --from=builder \$SRC /app", $&dk_st)
+    s.check(has_span_kind(&dk_sp, fsyn.TOK_KW) && has_span_kind(&dk_sp, fsyn.TOK_KEY) && has_span_kind(&dk_sp, fsyn.TOK_OWN), "Dockerfile instruction/flag/var")
+
+    // Markdown embedded fenced code block highlighting
+    $md_st := fsyn.LEX_NORMAL
+    _ := fsyn.lex_line_state(fsyn.LANG_MARKDOWN, &"```python", $&md_st)
+    s.check(md_st == fsyn.LEX_MD_FENCE_BASE + fsyn.LANG_PYTHON, "Markdown enters python fence")
+    md_py := fsyn.lex_line_state(fsyn.LANG_MARKDOWN, &"def hello():", $&md_st)
+    s.check(has_span_kind(&md_py, fsyn.TOK_KW) && has_span_kind(&md_py, fsyn.TOK_FN), "Markdown embeds Python highlighting")
+    _ := fsyn.lex_line_state(fsyn.LANG_MARKDOWN, &"```", $&md_st)
+    s.check(md_st == fsyn.LEX_NORMAL, "Markdown exits code fence")
+}
+
+fn test_refactored_invariants(s $&Suite) {
+    // Single-pass PieceTable.line_bounds edge cases
+    empty := ""
+    pt_empty := ftext.piece_table_from_text(&empty)
+    $s0 := 0
+    $e0 := 0
+    pt_empty.line_bounds(0, $&s0, $&e0)
+    s.check(pt_empty.line_count() == 1 && s0 == 0 && e0 == 0, "line_bounds empty doc")
+
+    one := "solo"
+    pt_one := ftext.piece_table_from_text(&one)
+    pt_one.line_bounds(0, $&s0, $&e0)
+    s.check(s0 == 0 && e0 == 4 && pt_one.line_text(0) == "solo", "line_bounds single line no newline")
+
+    trail := "a\nb\n"
+    pt_trail := ftext.piece_table_from_text(&trail)
+    pt_trail.line_bounds(2, $&s0, $&e0)
+    s.check(pt_trail.line_count() == 3 && s0 == 4 && e0 == 4 && pt_trail.line_text(2) == "", "line_bounds trailing empty line")
+
+    blanks := "\n\n\n"
+    pt_blanks := ftext.piece_table_from_text(&blanks)
+    pt_blanks.line_bounds(1, $&s0, $&e0)
+    s.check(pt_blanks.line_count() == 4 && s0 == 1 && e0 == 1, "line_bounds consecutive empty lines")
+
+    // Multi-piece line spanning orig + add + orig + trailing newline
+    base := "ab\ncd\nef"
+    $pt_mp := ftext.piece_table_from_text(&base)
+    pt_mp.insert(4, &"_MID_")
+    pt_mp.insert(6, &"1\n2")
+    s.check(pt_mp.line_count() == 4, "multi-piece line count == 4")
+    s.check(pt_mp.line_text(1) == "c_M1" && pt_mp.line_text(2) == "2ID_d" && pt_mp.line_text(3) == "ef", "single-pass line_bounds spans split orig/add pieces")
+
+    // primary_line_col consistency
+    $dm := ftext.doc_from_string("plc.xu", &"alpha\nbeta\ngamma", fsyn.LANG_XU)
+    dm.set_cursor_line_col(2, 3, false)
+    $pr := 0
+    $pc := 0
+    dm.primary_line_col($&pr, $&pc)
+    s.check(pr == dm.primary_row() && pc == dm.primary_col() && pr == 2 && pc == 3, "primary_line_col matches row/col")
+
+    // Core primitives: split_kv_line, rect_contains, encode_lf_to_crlf
+    $k := ""
+    $v := ""
+    s.check(fcore.split_kv_line(&"  Theme = \"Tokyo Night\"  ", $&k, $&v) && k == "theme" && v == "Tokyo Night", "split_kv_line trims & strips quotes")
+    s.check(!fcore.split_kv_line(&"  # comment", $&k, $&v) && !fcore.split_kv_line(&"[colors]", $&k, $&v), "split_kv_line skips comments & sections")
+    s.check(fcore.rect_contains(10, 20, 30, 40, 10, 20) && fcore.rect_contains(10, 20, 30, 40, 39, 59) && !fcore.rect_contains(10, 20, 30, 40, 40, 59), "rect_contains half-open bounds")
+    s.check(fcore.encode_lf_to_crlf(&"x\ny\n") == "x\r\ny\r\n", "encode_lf_to_crlf converts LF")
+
+    // Skin slot lookup & config legacy override sync
+    s.check(fcore.skin_slot_index_by_key(&"tok_kw") == fcore.SKIN_SLOT_KW && fcore.skin_slot_index_by_key(&"unknown") == -1, "skin_slot_index_by_key")
+    $cfg := fcore.config_default()
+    fcore.config_set_slot_override($&cfg, fcore.SKIN_SLOT_ACCENT, 0x22D3EE)
+    s.check(cfg.custom_accent == 0x22D3EE && fcore.skin_overrides_get_slot(&cfg.skin_ov, fcore.SKIN_SLOT_ACCENT) == 0x22D3EE, "config_set_slot_override syncs legacy field")
+    fcore.config_clear_color_overrides($&cfg)
+    s.check(cfg.custom_accent == -1 && fcore.skin_overrides_get_slot(&cfg.skin_ov, fcore.SKIN_SLOT_ACCENT) == -1, "config_clear_color_overrides resets legacy field")
+}
+
+fn main() {
+    $s := Suite{passed: 0, failed: 0}
+    test_piece_table($&s)
+    test_unicode_and_doc($&s)
+    test_syntax_search_tools($&s)
+    test_config_roundtrip($&s)
+    test_hsl_and_harmony($&s)
+    test_skins_and_paths($&s)
+    test_multilang_highlighting($&s)
+    test_refactored_invariants($&s)
+    println("[EDITOR-TEST] passed=" + str(s.passed) + " failed=" + str(s.failed))
+    if s.failed > 0 { <<< 1 }
+}

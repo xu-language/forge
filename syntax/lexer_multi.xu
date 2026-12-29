@@ -1,0 +1,53 @@
+@forge/syntax
+
+fcore #forge/core
+
+pub fn lex_line_state(lang_id int, line &string, state $&int) []TokenSpan {
+    if lang_id == LANG_MARKDOWN && *state >= LEX_MD_FENCE_BASE {
+        $ws := 0
+        while ws < line.len && (((*line)[ws] & 255) == 32 || ((*line)[ws] & 255) == 9) { ws += 1 }
+        rem_f := (*line)[ws : line.len]
+        if ws < line.len && (fcore.starts_with(&rem_f, "```") || fcore.starts_with(&rem_f, "~~~")) {
+            *state = LEX_NORMAL
+            << [TokenSpan{start: ws, end: line.len, kind: TOK_ANNO, bold: true}]
+        }
+        emb_lang := *state - LEX_MD_FENCE_BASE
+        $inner := LEX_NORMAL
+        << lex_line_state(emb_lang, line, $&inner)
+    }
+
+    if lang_id == LANG_XU {
+        $in_b := *state == LEX_BLK_CMT
+        spans := lex_xu_line(line, $&in_b)
+        *state = fcore.sel_i(in_b, LEX_BLK_CMT, LEX_NORMAL)
+        << spans
+    }
+    if lang_id == LANG_XUN || lang_id == LANG_TOML { << lex_xun_line(line) }
+    if lang_id == LANG_C || lang_id == LANG_CPP || lang_id == LANG_RUST || lang_id == LANG_GO ||
+       lang_id == LANG_ZIG || lang_id == LANG_JS || lang_id == LANG_TS || lang_id == LANG_JAVA ||
+       lang_id == LANG_KOTLIN || lang_id == LANG_CSHARP || lang_id == LANG_SWIFT || lang_id == LANG_GLSL {
+        << lex_c_family_state(lang_id, line, state)
+    }
+    if lang_id == LANG_PYTHON { << lex_python_state(line, state) }
+    if lang_id == LANG_SHELL { << lex_shell_line(line) }
+    if lang_id == LANG_MAKEFILE { << lex_makefile_line(line) }
+    if lang_id == LANG_SQL { << lex_sql_state(line, state) }
+    if lang_id == LANG_LUA { << lex_lua_state(line, state) }
+    if lang_id == LANG_RUBY || lang_id == LANG_PHP { << lex_ruby_php_state(lang_id, line, state) }
+    if lang_id == LANG_DOCKERFILE { << lex_dockerfile_line(line) }
+    if lang_id == LANG_ASM { << lex_asm_line(line) }
+    if lang_id == LANG_HTML { << lex_html_state(line, state) }
+    if lang_id == LANG_CSS { << lex_css_state(line, state) }
+    if lang_id == LANG_JSON { << lex_json_state(line, state) }
+    if lang_id == LANG_YAML { << lex_yaml_line(line) }
+    if lang_id == LANG_MARKDOWN { << lex_markdown_state(line, state) }
+    if lang_id == LANG_DIFF { << lex_diff_line(line) }
+    << []TokenSpan{}
+}
+
+pub fn lex_line(lang_id int, line &string, in_block_cmt $&bool) []TokenSpan {
+    $st := fcore.sel_i(*in_block_cmt, LEX_BLK_CMT, LEX_NORMAL)
+    spans := lex_line_state(lang_id, line, $&st)
+    *in_block_cmt = st == LEX_BLK_CMT
+    << spans
+}

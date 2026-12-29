@@ -1,0 +1,36 @@
+@forge/platform
+$hosted !wasi
+
+fcore #forge/core
+#image/png
+
+pub fn platform_load_bg_image(path &string) BgImage {
+    if path.len == 0 {
+        << bg_image_empty()
+    }
+    raw := try_read(*path + "", "")
+    if raw.len < 24 {
+        << bg_image_empty()
+    }
+    img := png.decode_rgba8_string(&raw) >>> (err) {
+        _ := err
+        << bg_image_empty()
+    }
+    w := img.rect.max.x - img.rect.min.x
+    h := img.rect.max.y - img.rect.min.y
+    need := w * h * 4
+    if w <= 0 || h <= 0 || img.pix.len < need {
+        << bg_image_empty()
+    }
+    $pix := []u8{}
+    pix.resize_zero(need)
+    for i in 0:need {
+        pix[i] = img.pix[i]
+    }
+    << BgImage{
+        width: w,
+        height: h,
+        rgba: pix,
+        path: *path + ""
+    }
+}

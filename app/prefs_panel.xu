@@ -1,0 +1,345 @@
+@forge/app
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+frend #forge/render
+
+pub fn draw_studio_btn(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    x int,
+    y int,
+    w int,
+    h int,
+    rad int,
+    active bool,
+    label string
+) {
+    bg := fcore.sel_i(active, th.accent_rgb, th.surface_bg)
+    bdr := fcore.sel_i(active, th.accent_rgb, fcore.effective_border_rgb(th))
+    fg := fcore.sel_i(active, fcore.contrast_fg_for(bg), th.fg_rgb)
+    raster.fill_rounded_rect(x, y, w, h, rad, bg)
+    if !active {
+        raster.draw_rounded_border(x, y, w, h, rad, bdr)
+    }
+    tw := fonts.ui_text_width(11.0, &label)
+    tx := x + fcore.max_i(4, (w - tw) / 2)
+    ty := y + fcore.max_i(1, (h - 14) / 2)
+    _ := fonts.draw_ui_text(raster, tx, ty, 11.0, fg, 250, active, &label, x + 2, y + 1, x + w - 2, y + h - 1)
+}
+
+pub fn prefs_panel_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    pw := fcore.min_i(STUDIO_W, win_w - 24)
+    ph := fcore.min_i(STUDIO_H, win_h - fcore.TITLEBAR_H - fcore.STATUSBAR_H - 16)
+    *out_w = pw
+    *out_h = ph
+    *out_x = fcore.max_i(12, win_w - pw - 14)
+    *out_y = fcore.max_i(8, fcore.TITLEBAR_H + 8)
+}
+
+pub fn prefs_panel_bounds_for_app(app &ForgeApp, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    dock_w := app.effective_studio_dock_w()
+    if dock_w > 0 {
+        top_y := app.chrome_title_height()
+        sb_h := app.statusbar_height()
+        *out_w = dock_w
+        *out_h = fcore.max_i(200, app.height - top_y - sb_h)
+        *out_x = app.width - dock_w
+        *out_y = top_y
+        <<
+    }
+    prefs_panel_bounds(app.width, app.height, out_x, out_y, out_w, out_h)
+}
+
+fn render_editor_settings_tab(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp, px int, py int, pw int, ph int) {
+    th := &app.theme
+    bdr := fcore.effective_border_rgb(th)
+    lx := px + STUDIO_PAD_X
+    bw := pw - STUDIO_PAD_X * 2
+    by := py + PREFS_BODY_Y
+    btn_r := fcore.clamp_i(th.corner_radius, 2, 6)
+    cr := fcore.clamp_i(th.corner_radius, 3, 8)
+
+    // 1. Scene Profiles
+    s_prof := fi18n.tr(app.locale, "forge.lbl_profile")
+    _ := fonts.draw_ui_text(raster, lx, by, 11.5, th.fg_rgb, 245, true, &s_prof, lx, by, lx + bw, by + 20)
+    profs := ["default", "coding", "writing", "presentation"]
+    for i in 0:4 {
+        draw_studio_btn(raster, fonts, th, lx + i * 101, by + PREFS_PROF_Y, 95, 26, btn_r, app.cfg.active_profile == profs[i], profs[i])
+    }
+
+    raster.fill_rect(lx, by + 58, bw, 1, bdr)
+
+    // 2. Chrome Layout & Sidebar Side
+    s_chr := fi18n.tr(app.locale, "forge.lbl_chrome")
+    _ := fonts.draw_ui_text(raster, lx, by + 68, 11.5, th.fg_rgb, 245, true, &s_chr, lx, by + 66, lx + bw, by + 86)
+    clbls := ["Full", "Compact", "Zen"]
+    for ci in 0:3 {
+        draw_studio_btn(raster, fonts, th, lx + ci * 134, by + PREFS_CHROME_Y, 126, 26, btn_r, app.cfg.chrome_style == ci, clbls[ci])
+    }
+    tb_lbls := ["Top", "Bottom", "Auto", "Hidden"]
+    for tbi in 0:4 {
+        draw_studio_btn(raster, fonts, th, lx + tbi * 101, by + PREFS_TABBAR_Y, 95, 26, btn_r, app.cfg.tab_bar_mode == tbi, tb_lbls[tbi])
+    }
+    draw_studio_btn(raster, fonts, th, lx, by + PREFS_SIDE_Y, 194, 24, btn_r, !app.cfg.sidebar_right, "Sidebar Left")
+    draw_studio_btn(raster, fonts, th, lx + 202, by + PREFS_SIDE_Y, 194, 24, btn_r, app.cfg.sidebar_right, "Sidebar Right")
+
+    raster.fill_rect(lx, by + 194, bw, 1, bdr)
+
+    // 3. Font Size & Flexible Line Height
+    s_fnt := fi18n.tr(app.locale, "forge.lbl_font") + ": " + str(app.cfg.font_size) + "px · " + str(app.cfg.line_height_pct) + "%"
+    _ := fonts.draw_ui_text(raster, lx, by + 204, 11.5, th.fg_rgb, 245, true, &s_fnt, lx, by + 202, lx + bw, by + 222)
+    draw_studio_btn(raster, fonts, th, lx, by + PREFS_FONT_Y, 56, 26, btn_r, false, "A-")
+    draw_studio_btn(raster, fonts, th, lx + 62, by + PREFS_FONT_Y, 56, 26, btn_r, false, "A+")
+    draw_studio_btn(raster, fonts, th, lx + 128, by + PREFS_FONT_Y, 48, 26, btn_r, false, "-5%")
+    draw_studio_btn(raster, fonts, th, lx + 180, by + PREFS_FONT_Y, 48, 26, btn_r, false, "+5%")
+    lhs := [110, 125, 145]
+    lh_lbls := ["110%", "125%", "145%"]
+    for li in 0:3 {
+        draw_studio_btn(raster, fonts, th, lx + 236 + li * 54, by + PREFS_FONT_Y, 50, 26, btn_r, app.cfg.line_height_pct == lhs[li], lh_lbls[li])
+    }
+
+    // 4. Flexible Tab Size (1..8) & Cursor Shape
+    s_ed := fi18n.tr(app.locale, "forge.lbl_editor") + " (Tab " + str(app.cfg.tab_size) + ")"
+    _ := fonts.draw_ui_text(raster, lx, by + 266, 11.5, th.fg_rgb, 245, true, &s_ed, lx, by + 264, lx + bw, by + 284)
+    draw_studio_btn(raster, fonts, th, lx, by + PREFS_TAB_Y, 38, 26, btn_r, false, "-")
+    draw_studio_btn(raster, fonts, th, lx + 42, by + PREFS_TAB_Y, 38, 26, btn_r, false, "+")
+    draw_studio_btn(raster, fonts, th, lx + 86, by + PREFS_TAB_Y, 52, 26, btn_r, app.cfg.tab_size == 2, "2")
+    draw_studio_btn(raster, fonts, th, lx + 142, by + PREFS_TAB_Y, 52, 26, btn_r, app.cfg.tab_size == 4, "4")
+    draw_studio_btn(raster, fonts, th, lx + 204, by + PREFS_TAB_Y, 92, 26, btn_r, app.cfg.insert_spaces, "Spaces")
+    draw_studio_btn(raster, fonts, th, lx + 302, by + PREFS_TAB_Y, 94, 26, btn_r, !app.cfg.insert_spaces, "Tabs")
+
+    c_lbls := ["Bar", "Block", "Underline"]
+    for csi in 0:3 {
+        draw_studio_btn(raster, fonts, th, lx + csi * 96, by + PREFS_CUR_Y, 90, 26, btn_r, app.cfg.cursor_shape == csi, c_lbls[csi])
+    }
+    draw_studio_btn(raster, fonts, th, lx + 300, by + PREFS_CUR_Y, 96, 26, btn_r, app.cfg.cursor_blink, "Blink")
+
+    raster.fill_rect(lx, by + 362, bw, 1, bdr)
+
+    // 5. View Toggles
+    s_vw := fi18n.tr(app.locale, "forge.lbl_views")
+    _ := fonts.draw_ui_text(raster, lx, by + 372, 11.5, th.fg_rgb, 245, true, &s_vw, lx, by + 370, lx + bw, by + 390)
+    draw_studio_btn(raster, fonts, th, lx, by + PREFS_VIEW1_Y, 126, 26, btn_r, app.cfg.show_line_numbers, "Line Numbers")
+    draw_studio_btn(raster, fonts, th, lx + 134, by + PREFS_VIEW1_Y, 126, 26, btn_r, app.cfg.relative_line_numbers, "Relative #")
+    draw_studio_btn(raster, fonts, th, lx + 268, by + PREFS_VIEW1_Y, 128, 26, btn_r, app.cfg.show_minimap, "Minimap")
+    draw_studio_btn(raster, fonts, th, lx, by + PREFS_VIEW2_Y, 126, 26, btn_r, app.cfg.show_indent_guides, "Indent Guides")
+    draw_studio_btn(raster, fonts, th, lx + 134, by + PREFS_VIEW2_Y, 126, 26, btn_r, app.cfg.auto_close_pairs, "Auto Pairs")
+    draw_studio_btn(raster, fonts, th, lx + 268, by + PREFS_VIEW2_Y, 128, 26, btn_r, app.cfg.show_statusbar, "Status Bar")
+
+    raster.fill_rect(lx, by + 468, bw, 1, bdr)
+
+    // 6. Live Interface Language Switcher
+    s_loc := fi18n.tr(app.locale, "forge.lbl_locale")
+    _ := fonts.draw_ui_text(raster, lx, by + 478, 11.5, th.fg_rgb, 245, true, &s_loc, lx, by + 476, lx + bw, by + 496)
+    draw_studio_btn(raster, fonts, th, lx, by + PREFS_LOC_Y, 126, 26, btn_r, app.locale == fi18n.LOCALE_ZH, "简体中文")
+    draw_studio_btn(raster, fonts, th, lx + 134, by + PREFS_LOC_Y, 126, 26, btn_r, app.locale == fi18n.LOCALE_EN, "English")
+    draw_studio_btn(raster, fonts, th, lx + 268, by + PREFS_LOC_Y, 128, 26, btn_r, app.locale == fi18n.LOCALE_JA, "日本語")
+
+    // Footer Actions
+    fy := py + ph - STUDIO_FOOTER_OFF
+    raster.fill_rect(lx, fy - 10, bw, 1, bdr)
+    draw_studio_btn(raster, fonts, th, lx, fy, 150, STUDIO_FOOTER_H, cr, false, fi18n.tr(app.locale, "forge.btn_reset_all"))
+    save_lbl := fcore.sel_s(app.prefs_saved_flash, fi18n.tr(app.locale, "forge.saved_ok"), fi18n.tr(app.locale, "forge.save_cfg"))
+    draw_studio_btn(raster, fonts, th, lx + 158, fy, bw - 158, STUDIO_FOOTER_H, cr, true, save_lbl)
+}
+
+pub fn render_prefs_drawer(raster $&plat.SwRaster, fonts $&frend.FontContext, app &ForgeApp) {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    prefs_panel_bounds_for_app(app, $&px, $&py, $&pw, $&ph)
+    th := &app.theme
+    bdr := fcore.effective_border_rgb(th)
+    docked := app.effective_studio_dock_w() > 0
+
+    if docked {
+        raster.fill_rect(px, py, pw, ph, th.elevated_bg)
+        raster.fill_rect(px, py, 1, ph, bdr)
+        raster.fill_rect(px + 1, py, pw - 1, 39, th.surface_bg)
+        raster.fill_rect(px + 1, py + 39, pw - 1, 1, bdr)
+    } else {
+        cr := fcore.clamp_i(th.corner_radius, 4, 12)
+        raster.fill_soft_shadow(px, py, pw, ph, cr, 14, fcore.sel_i(th.is_dark, 110, 56))
+        raster.fill_rounded_rect(px, py, pw, ph, cr, th.elevated_bg)
+        raster.draw_rounded_border(px, py, pw, ph, cr, bdr)
+        raster.fill_rounded_top_rect(px + 1, py + 1, pw - 2, 38, fcore.max_i(2, cr - 1), th.surface_bg)
+        raster.fill_rect(px + 1, py + 39, pw - 2, 1, bdr)
+    }
+
+    seg_x := px + 12
+    seg_y := py + 7
+    seg_w := 248
+    seg_h := 26
+    seg_r := fcore.clamp_i(th.corner_radius, 3, 7)
+    raster.fill_rounded_rect(seg_x, seg_y, seg_w, seg_h, seg_r, th.canvas_bg)
+    raster.draw_rounded_border(seg_x, seg_y, seg_w, seg_h, seg_r, bdr)
+    draw_studio_btn(raster, fonts, th, seg_x + 2, seg_y + 2, 120, 22, fcore.max_i(2, seg_r - 1), app.prefs_tab == 0, fi18n.tr(app.locale, "forge.tab_skins"))
+    draw_studio_btn(raster, fonts, th, seg_x + 126, seg_y + 2, 120, 22, fcore.max_i(2, seg_r - 1), app.prefs_tab == 1, fi18n.tr(app.locale, "forge.tab_editor"))
+
+    // Pin / Dock Toggle Button
+    pnx := px + pw - 66
+    pny := py + 7
+    pn_hov := app.hover_x >= pnx && app.hover_x < pnx + 26 && app.hover_y >= pny && app.hover_y < pny + 26
+    if pn_hov || docked {
+        raster.fill_rounded_rect(pnx, pny, 26, 26, fcore.clamp_i(th.corner_radius, 2, 6), fcore.sel_i(docked, fcore.blend_rgb(th.accent_rgb, th.surface_bg, 45), th.elevated_bg))
+    }
+    raster.draw_vec_pin(pnx + 8, pny + 8, fcore.sel_i(docked, th.accent_rgb, th.muted_rgb), docked)
+
+    // Close Button
+    clx := px + pw - 36
+    cly := py + 7
+    cl_hov := app.hover_x >= clx && app.hover_x < clx + 26 && app.hover_y >= cly && app.hover_y < cly + 26
+    if cl_hov {
+        raster.fill_rounded_rect(clx, cly, 26, 26, fcore.clamp_i(th.corner_radius, 2, 6), th.elevated_bg)
+    }
+    raster.draw_vec_close(clx + 13, cly + 13, 4, fcore.sel_i(cl_hov, th.fg_rgb, th.muted_rgb))
+
+    if app.prefs_tab == 0 {
+        render_skin_studio_tab(raster, fonts, app, px, py, pw, ph)
+    } else {
+        render_editor_settings_tab(raster, fonts, app, px, py, pw, ph)
+    }
+}
+
+pub fn handle_prefs_click(app $&ForgeApp, mx int, my int, fonts &frend.FontContext) bool {
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    prefs_panel_bounds_for_app(app, $&px, $&py, $&pw, $&ph)
+    if !fcore.rect_contains(px, py, pw, ph, mx, my) {
+        if app.effective_studio_dock_w() > 0 {
+            // Docked side-by-side: let clicks pass straight to the editor!
+            << false
+        }
+        app.close_studio_drawer()
+        << true
+    }
+    if mx >= px + pw - 38 && my <= py + 38 {
+        app.close_studio_drawer()
+        << true
+    }
+    if mx >= px + pw - 68 && mx < px + pw - 38 && my <= py + 38 {
+        app.cfg.studio_docked = !app.cfg.studio_docked
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= py + 6 && my <= py + 34 && mx >= px + 12 && mx <= px + 260 {
+        app.prefs_tab = fcore.sel_i(mx < px + 136, 0, 1)
+        app.clear_studio_focus()
+        app.needs_full_redraw = true
+        << true
+    }
+    if app.prefs_tab == 0 {
+        << handle_skin_studio_click(app, mx, my, px, py, pw, ph, fonts)
+    }
+
+    lx := px + STUDIO_PAD_X
+    bw := pw - STUDIO_PAD_X * 2
+    by := py + PREFS_BODY_Y
+    app.prefs_saved_flash = false
+    if my >= by + PREFS_PROF_Y && my <= by + PREFS_PROF_Y + 26 {
+        profs := ["default", "coding", "writing", "presentation"]
+        idx := studio_row_seg_hit(mx, lx, 101, 4)
+        if idx >= 0 { _ := app.apply_profile(profs[idx]) }
+        << true
+    }
+    if my >= by + PREFS_CHROME_Y && my <= by + PREFS_CHROME_Y + 26 {
+        ci := studio_row_seg_hit(mx, lx, 134, 3)
+        if ci >= 0 {
+            app.cfg.chrome_style = ci
+            app.sidebar_open = app.cfg.show_sidebar && ci != fcore.CHROME_ZEN
+            app.needs_full_redraw = true
+        }
+        << true
+    }
+    if my >= by + PREFS_TABBAR_Y && my <= by + PREFS_TABBAR_Y + 26 {
+        tbi := studio_row_seg_hit(mx, lx, 101, 4)
+        if tbi >= 0 {
+            app.cfg.tab_bar_mode = tbi
+            app.needs_full_redraw = true
+        }
+        << true
+    }
+    if my >= by + PREFS_SIDE_Y && my <= by + PREFS_SIDE_Y + 24 {
+        app.cfg.sidebar_right = mx >= lx + 198
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_FONT_Y && my <= by + PREFS_FONT_Y + 26 {
+        if mx < lx + 60 { app.adjust_font_size(-1) }
+        else if mx < lx + 122 { app.adjust_font_size(1) }
+        else if mx < lx + 178 { app.cfg.line_height_pct = fcore.clamp_i(app.cfg.line_height_pct - 5, 95, 200) }
+        else if mx < lx + 232 { app.cfg.line_height_pct = fcore.clamp_i(app.cfg.line_height_pct + 5, 95, 200) }
+        else {
+            li := studio_row_seg_hit(mx, lx + 236, 54, 3)
+            lhs := [110, 125, 145]
+            if li >= 0 { app.cfg.line_height_pct = lhs[li] }
+        }
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_TAB_Y && my <= by + PREFS_TAB_Y + 26 {
+        if mx < lx + 40 { app.cfg.tab_size = fcore.clamp_i(app.cfg.tab_size - 1, 1, 16) }
+        else if mx < lx + 82 { app.cfg.tab_size = fcore.clamp_i(app.cfg.tab_size + 1, 1, 16) }
+        else if mx < lx + 140 { app.cfg.tab_size = 2 }
+        else if mx < lx + 198 { app.cfg.tab_size = 4 }
+        else { app.cfg.insert_spaces = mx < lx + 300 }
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_CUR_Y && my <= by + PREFS_CUR_Y + 26 {
+        if mx < lx + 294 {
+            csi := studio_row_seg_hit(mx, lx, 96, 3)
+            if csi >= 0 { app.cfg.cursor_shape = csi }
+        } else {
+            app.cfg.cursor_blink = !app.cfg.cursor_blink
+        }
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_VIEW1_Y && my <= by + PREFS_VIEW1_Y + 26 {
+        if mx < lx + 130 { app.cfg.show_line_numbers = !app.cfg.show_line_numbers }
+        else if mx < lx + 264 { app.cfg.relative_line_numbers = !app.cfg.relative_line_numbers }
+        else { app.cfg.show_minimap = !app.cfg.show_minimap }
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_VIEW2_Y && my <= by + PREFS_VIEW2_Y + 26 {
+        if mx < lx + 130 { app.cfg.show_indent_guides = !app.cfg.show_indent_guides }
+        else if mx < lx + 264 { app.cfg.auto_close_pairs = !app.cfg.auto_close_pairs }
+        else { app.cfg.show_statusbar = !app.cfg.show_statusbar }
+        app.needs_full_redraw = true
+        << true
+    }
+    if my >= by + PREFS_LOC_Y && my <= by + PREFS_LOC_Y + 26 {
+        if mx < lx + 130 {
+            app.locale = fi18n.LOCALE_ZH
+            app.cfg.locale_tag = "zh-CN"
+        } else if mx < lx + 264 {
+            app.locale = fi18n.LOCALE_EN
+            app.cfg.locale_tag = "en-US"
+        } else {
+            app.locale = fi18n.LOCALE_JA
+            app.cfg.locale_tag = "ja-JP"
+        }
+        app.needs_full_redraw = true
+        << true
+    }
+    fy := py + ph - STUDIO_FOOTER_OFF
+    if my >= fy && my <= fy + STUDIO_FOOTER_H {
+        if mx < lx + 150 { app.reset_custom_ui_overrides() }
+        else if mx <= lx + bw {
+            if plat.platform_save_config(&app.cfg) {
+                app.prefs_saved_flash = true
+                app.needs_full_redraw = true
+            }
+        }
+        << true
+    }
+    << true
+}

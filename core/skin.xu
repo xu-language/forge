@@ -1,0 +1,504 @@
+@forge/core
+
+#strings
+
+pub const SKIN_SLOT_COUNT = 24
+pub const SKIN_SLOT_CANVAS = 0
+pub const SKIN_SLOT_SURFACE = 1
+pub const SKIN_SLOT_ELEVATED = 2
+pub const SKIN_SLOT_GUTTER = 3
+pub const SKIN_SLOT_BORDER = 4
+pub const SKIN_SLOT_ACCENT = 5
+pub const SKIN_SLOT_FG = 6
+pub const SKIN_SLOT_MUTED = 7
+pub const SKIN_SLOT_CURSOR = 8
+pub const SKIN_SLOT_SELECTION = 9
+pub const SKIN_SLOT_CUR_LINE = 10
+pub const SKIN_SLOT_INDENT = 11
+pub const SKIN_SLOT_MATCH = 12
+pub const SKIN_SLOT_BRACKET = 13
+pub const SKIN_SLOT_ERR = 14
+pub const SKIN_SLOT_OK = 15
+pub const SKIN_SLOT_KW = 16
+pub const SKIN_SLOT_TYPE = 17
+pub const SKIN_SLOT_FN = 18
+pub const SKIN_SLOT_STR = 19
+pub const SKIN_SLOT_NUM = 20
+pub const SKIN_SLOT_CMT = 21
+pub const SKIN_SLOT_OP = 22
+pub const SKIN_SLOT_OWN = 23
+
+pub struct SkinOverrideSet {
+    pub corner_radius int
+    pub tab_style int
+    pub density int
+    pub border_contrast int
+    pub active_line_style int
+    pub bg_style int
+    pub bg_gradient_end int
+    pub bg_strength int
+    pub bg_image string
+    pub scrollbar_style int
+    pub gutter_style int
+    pub mono_font string
+    pub ui_font string
+    pub is_dark_ov int
+    pub slots []int
+}
+
+pub fn skin_overrides_empty() SkinOverrideSet {
+    $sl := []int{}
+    for _ in 0:SKIN_SLOT_COUNT { sl.push(-1) }
+    << SkinOverrideSet{
+        corner_radius: -1, tab_style: -1, density: -1,
+        border_contrast: -1, active_line_style: -1,
+        bg_style: -1, bg_gradient_end: -1, bg_strength: -1, bg_image: "",
+        scrollbar_style: -1, gutter_style: -1, mono_font: "", ui_font: "",
+        is_dark_ov: -1,
+        slots: sl
+    }
+}
+
+pub fn skin_overrides_clone(ov &SkinOverrideSet) SkinOverrideSet {
+    $sl := []int{}
+    for i in 0:SKIN_SLOT_COUNT {
+        sl.push(skin_overrides_get_slot(ov, i))
+    }
+    << SkinOverrideSet{
+        corner_radius: ov.corner_radius, tab_style: ov.tab_style, density: ov.density,
+        border_contrast: ov.border_contrast, active_line_style: ov.active_line_style,
+        bg_style: ov.bg_style, bg_gradient_end: ov.bg_gradient_end, bg_strength: ov.bg_strength,
+        bg_image: ov.bg_image + "", scrollbar_style: ov.scrollbar_style, gutter_style: ov.gutter_style,
+        mono_font: ov.mono_font + "", ui_font: ov.ui_font + "", is_dark_ov: ov.is_dark_ov,
+        slots: sl
+    }
+}
+
+pub fn skin_overrides_clear_colors(ov $&SkinOverrideSet) {
+    ov.is_dark_ov = -1
+    ov.bg_gradient_end = -1
+    for i in 0:SKIN_SLOT_COUNT {
+        skin_overrides_set_slot(ov, i, -1)
+    }
+}
+
+pub fn skin_slot_index_by_key(key &string) int {
+    for i in 0:SKIN_SLOT_COUNT {
+        if skin_slot_key(i) == *key { << i }
+    }
+    << -1
+}
+
+pub fn skin_slot_key(idx int) string {
+    if idx == 0 { << "canvas_bg" }
+    if idx == 1 { << "surface_bg" }
+    if idx == 2 { << "elevated_bg" }
+    if idx == 3 { << "gutter_bg" }
+    if idx == 4 { << "border_rgb" }
+    if idx == 5 { << "accent_rgb" }
+    if idx == 6 { << "fg_rgb" }
+    if idx == 7 { << "muted_rgb" }
+    if idx == 8 { << "cursor_rgb" }
+    if idx == 9 { << "selection_bg" }
+    if idx == 10 { << "cur_line_bg" }
+    if idx == 11 { << "indent_guide_rgb" }
+    if idx == 12 { << "match_bg" }
+    if idx == 13 { << "bracket_bg" }
+    if idx == 14 { << "diag_err_rgb" }
+    if idx == 15 { << "diag_ok_rgb" }
+    if idx == 16 { << "tok_kw" }
+    if idx == 17 { << "tok_type" }
+    if idx == 18 { << "tok_fn" }
+    if idx == 19 { << "tok_str" }
+    if idx == 20 { << "tok_num" }
+    if idx == 21 { << "tok_cmt" }
+    if idx == 22 { << "tok_op" }
+    << "tok_own"
+}
+
+pub fn skin_slot_label(idx int) string {
+    if idx == 0 { << "Canvas" }
+    if idx == 1 { << "Sidebar" }
+    if idx == 2 { << "Chrome" }
+    if idx == 3 { << "Gutter" }
+    if idx == 4 { << "Border" }
+    if idx == 5 { << "Accent" }
+    if idx == 6 { << "Text" }
+    if idx == 7 { << "Muted" }
+    if idx == 8 { << "Cursor" }
+    if idx == 9 { << "Select" }
+    if idx == 10 { << "Active Ln" }
+    if idx == 11 { << "Guides" }
+    if idx == 12 { << "Match" }
+    if idx == 13 { << "Bracket" }
+    if idx == 14 { << "Error" }
+    if idx == 15 { << "Success" }
+    if idx == 16 { << "Keyword" }
+    if idx == 17 { << "Type" }
+    if idx == 18 { << "Function" }
+    if idx == 19 { << "String" }
+    if idx == 20 { << "Number" }
+    if idx == 21 { << "Comment" }
+    if idx == 22 { << "Operator" }
+    << "Owner"
+}
+
+pub fn skin_get_slot(th &EditorTheme, idx int) int {
+    if idx == 0 { << th.canvas_bg }
+    if idx == 1 { << th.surface_bg }
+    if idx == 2 { << th.elevated_bg }
+    if idx == 3 { << th.gutter_bg }
+    if idx == 4 { << th.border_rgb }
+    if idx == 5 { << th.accent_rgb }
+    if idx == 6 { << th.fg_rgb }
+    if idx == 7 { << th.muted_rgb }
+    if idx == 8 { << th.cursor_rgb }
+    if idx == 9 { << th.selection_bg }
+    if idx == 10 { << th.cur_line_bg }
+    if idx == 11 { << th.indent_guide_rgb }
+    if idx == 12 { << th.match_bg }
+    if idx == 13 { << th.bracket_bg }
+    if idx == 14 { << th.diag_err_rgb }
+    if idx == 15 { << th.diag_ok_rgb }
+    if idx == 16 { << th.tok_kw }
+    if idx == 17 { << th.tok_type }
+    if idx == 18 { << th.tok_fn }
+    if idx == 19 { << th.tok_str }
+    if idx == 20 { << th.tok_num }
+    if idx == 21 { << th.tok_cmt }
+    if idx == 22 { << th.tok_op }
+    << th.tok_own
+}
+
+pub fn skin_set_slot(th $&EditorTheme, idx int, rgb int) {
+    c := rgb & 0x00FFFFFF
+    if idx == 0 { th.canvas_bg = c }
+    else if idx == 1 { th.surface_bg = c }
+    else if idx == 2 { th.elevated_bg = c }
+    else if idx == 3 { th.gutter_bg = c }
+    else if idx == 4 { th.border_rgb = c }
+    else if idx == 5 { th.accent_rgb = c }
+    else if idx == 6 { th.fg_rgb = c }
+    else if idx == 7 { th.muted_rgb = c }
+    else if idx == 8 { th.cursor_rgb = c }
+    else if idx == 9 { th.selection_bg = c }
+    else if idx == 10 { th.cur_line_bg = c }
+    else if idx == 11 { th.indent_guide_rgb = c }
+    else if idx == 12 { th.match_bg = c }
+    else if idx == 13 { th.bracket_bg = c }
+    else if idx == 14 { th.diag_err_rgb = c }
+    else if idx == 15 { th.diag_ok_rgb = c }
+    else if idx == 16 { th.tok_kw = c }
+    else if idx == 17 { th.tok_type = c }
+    else if idx == 18 { th.tok_fn = c }
+    else if idx == 19 { th.tok_str = c }
+    else if idx == 20 { th.tok_num = c }
+    else if idx == 21 { th.tok_cmt = c }
+    else if idx == 22 { th.tok_op = c }
+    else if idx == 23 { th.tok_own = c }
+}
+
+pub fn skin_overrides_get_slot(ov &SkinOverrideSet, idx int) int {
+    if idx < 0 || idx >= ov.slots.len { << -1 }
+    << ov.slots[idx]
+}
+
+pub fn skin_overrides_set_slot(ov $&SkinOverrideSet, idx int, rgb int) {
+    if idx < 0 || idx >= SKIN_SLOT_COUNT { << }
+    while ov.slots.len < SKIN_SLOT_COUNT { ov.slots.push(-1) }
+    ov.slots[idx] = rgb
+}
+
+pub fn apply_skin_overrides(base &EditorTheme, ov &SkinOverrideSet) EditorTheme {
+    $t := theme_clone(base)
+    if ov.is_dark_ov == 0 { t.is_dark = false }
+    else if ov.is_dark_ov == 1 { t.is_dark = true }
+    if ov.corner_radius >= 0 { t.corner_radius = clamp_i(ov.corner_radius, 0, 14) }
+    if ov.tab_style >= 0 { t.tab_style = clamp_i(ov.tab_style, TAB_STYLE_FLAT, TAB_STYLE_LIFTED) }
+    if ov.density >= 0 { t.density = clamp_i(ov.density, DENSITY_COMPACT, DENSITY_SPACIOUS) }
+    if ov.border_contrast >= 0 { t.border_contrast = clamp_i(ov.border_contrast, BORDER_SUBTLE, BORDER_CRISP) }
+    if ov.active_line_style >= 0 { t.active_line_style = clamp_i(ov.active_line_style, ACTIVE_LINE_FULL, ACTIVE_LINE_FRAME) }
+    if ov.bg_style >= 0 { t.bg_style = clamp_i(ov.bg_style, BG_SOLID, BG_IMAGE) }
+    if ov.bg_gradient_end >= 0 { t.bg_gradient_end = ov.bg_gradient_end & 0x00FFFFFF }
+    if ov.bg_strength >= 0 { t.bg_strength = clamp_i(ov.bg_strength, 0, 100) }
+    if ov.bg_image.len > 0 {
+        if ov.bg_image == "__NONE__" { t.bg_image = "" }
+        else { t.bg_image = ov.bg_image + "" }
+    }
+    if ov.scrollbar_style >= 0 { t.scrollbar_style = clamp_i(ov.scrollbar_style, SCROLLBAR_PILL, SCROLLBAR_HIDDEN) }
+    if ov.gutter_style >= 0 { t.gutter_style = clamp_i(ov.gutter_style, GUTTER_NORMAL, GUTTER_ACCENT) }
+    if ov.mono_font.len > 0 {
+        if ov.mono_font == "__NONE__" { t.mono_font = "" }
+        else { t.mono_font = ov.mono_font + "" }
+    }
+    if ov.ui_font.len > 0 {
+        if ov.ui_font == "__NONE__" { t.ui_font = "" }
+        else { t.ui_font = ov.ui_font + "" }
+    }
+    for si in 0:SKIN_SLOT_COUNT {
+        v := skin_overrides_get_slot(ov, si)
+        if v >= 0 { skin_set_slot($&t, si, v) }
+    }
+    ov_canvas := skin_overrides_get_slot(ov, SKIN_SLOT_CANVAS)
+    if ov_canvas >= 0 {
+        if skin_overrides_get_slot(ov, SKIN_SLOT_GUTTER) < 0 {
+            t.gutter_bg = blend_rgb(t.surface_bg, t.canvas_bg, 100)
+        }
+        if skin_overrides_get_slot(ov, SKIN_SLOT_CUR_LINE) < 0 {
+            t.cur_line_bg = blend_rgb(t.elevated_bg, t.canvas_bg, 130)
+        }
+        if skin_overrides_get_slot(ov, SKIN_SLOT_INDENT) < 0 {
+            t.indent_guide_rgb = blend_rgb(t.border_rgb, t.canvas_bg, 120)
+        }
+        if ov.is_dark_ov < 0 {
+            r := (t.canvas_bg >> 16) & 255
+            g := (t.canvas_bg >> 8) & 255
+            b := t.canvas_bg & 255
+            t.is_dark = (299 * r + 587 * g + 114 * b) / 1000 < 140
+        }
+    }
+    if t.bg_gradient_end <= 0 && t.bg_style == BG_GRADIENT {
+        t.bg_gradient_end = blend_rgb(t.accent_rgb, t.canvas_bg, 55)
+    }
+    << t
+}
+
+pub fn tab_style_name(st int) string {
+    if st == TAB_STYLE_FLAT { << "flat" }
+    if st == TAB_STYLE_PILL { << "pill" }
+    if st == TAB_STYLE_UNDERLINE { << "underline" }
+    << "lifted"
+}
+
+pub fn parse_tab_style(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "flat" { << TAB_STYLE_FLAT }
+    if low == "pill" || low == "rounded" { << TAB_STYLE_PILL }
+    if low == "underline" || low == "line" { << TAB_STYLE_UNDERLINE }
+    << TAB_STYLE_LIFTED
+}
+
+pub fn density_name(d int) string {
+    if d == DENSITY_COMPACT { << "compact" }
+    if d == DENSITY_SPACIOUS { << "spacious" }
+    << "normal"
+}
+
+pub fn parse_density(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "compact" || low == "tight" { << DENSITY_COMPACT }
+    if low == "spacious" || low == "airy" { << DENSITY_SPACIOUS }
+    << DENSITY_NORMAL
+}
+
+pub fn active_line_name(st int) string {
+    if st == ACTIVE_LINE_GUTTER { << "gutter" }
+    if st == ACTIVE_LINE_FRAME { << "frame" }
+    << "full"
+}
+
+pub fn parse_active_line(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "gutter" || low == "minimal" { << ACTIVE_LINE_GUTTER }
+    if low == "frame" || low == "border" { << ACTIVE_LINE_FRAME }
+    << ACTIVE_LINE_FULL
+}
+
+pub fn border_contrast_name(bc int) string {
+    if bc == BORDER_SUBTLE { << "subtle" }
+    if bc == BORDER_CRISP { << "crisp" }
+    << "normal"
+}
+
+pub fn parse_border_contrast(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "subtle" || low == "soft" { << BORDER_SUBTLE }
+    if low == "crisp" || low == "high" { << BORDER_CRISP }
+    << BORDER_NORMAL
+}
+
+pub fn bg_style_name(st int) string {
+    if st == BG_GRADIENT { << "gradient" }
+    if st == BG_DOTS { << "dots" }
+    if st == BG_GRID { << "grid" }
+    if st == BG_IMAGE { << "image" }
+    << "solid"
+}
+
+pub fn parse_bg_style(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "gradient" || low == "grad" { << BG_GRADIENT }
+    if low == "dots" || low == "dot" { << BG_DOTS }
+    if low == "grid" { << BG_GRID }
+    if low == "image" || low == "png" || low == "wallpaper" { << BG_IMAGE }
+    << BG_SOLID
+}
+
+pub fn scrollbar_style_name(st int) string {
+    if st == SCROLLBAR_THIN { << "thin" }
+    if st == SCROLLBAR_CLASSIC { << "classic" }
+    if st == SCROLLBAR_HIDDEN { << "hidden" }
+    << "pill"
+}
+
+pub fn parse_scrollbar_style(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "thin" || low == "slim" { << SCROLLBAR_THIN }
+    if low == "classic" || low == "bar" { << SCROLLBAR_CLASSIC }
+    if low == "hidden" || low == "off" || low == "none" { << SCROLLBAR_HIDDEN }
+    << SCROLLBAR_PILL
+}
+
+pub fn gutter_style_name(st int) string {
+    if st == GUTTER_MINIMAL { << "minimal" }
+    if st == GUTTER_ACCENT { << "accent" }
+    << "normal"
+}
+
+pub fn parse_gutter_style(s &string) int {
+    low := to_lower_ascii(s)
+    if low == "minimal" || low == "clean" || low == "flat" { << GUTTER_MINIMAL }
+    if low == "accent" || low == "tint" { << GUTTER_ACCENT }
+    << GUTTER_NORMAL
+}
+
+pub fn parse_skin_xun(raw &string, fallback_id &string) EditorTheme {
+    $has_base := false
+    $base_name := ""
+    $mode_str := ""
+    $pos := 0
+    while pos < raw.len {
+        $nl := index_of_byte(raw, 10, pos)
+        if nl < 0 { nl = raw.len }
+        line_raw := (*raw)[pos:nl]
+        pos = nl + 1
+        $key := ""
+        $val := ""
+        if !split_kv_line(&line_raw, $&key, $&val) { -> }
+        if key == "base" {
+            has_base = true
+            base_name = val + ""
+        } else if key == "mode" {
+            mode_str = to_lower_ascii(&val)
+        }
+    }
+
+    $t := theme_obsidian_dark()
+    if has_base && base_name.len > 0 {
+        t = theme_by_name(&base_name)
+    } else if mode_str == "light" {
+        t = theme_paper_light()
+    }
+    t.name = sanitize_skin_id(fallback_id)
+    t.label = t.name + ""
+    t.author = "Custom"
+    t.is_custom = true
+
+    $set_canvas := false
+    $set_surface := false
+    $set_gutter := false
+    $set_cur_line := false
+    $set_indent := false
+
+    pos = 0
+    while pos < raw.len {
+        $nl := index_of_byte(raw, 10, pos)
+        if nl < 0 { nl = raw.len }
+        line_raw := (*raw)[pos:nl]
+        pos = nl + 1
+        $key := ""
+        $val := ""
+        if !split_kv_line(&line_raw, $&key, $&val) { -> }
+        vlow := to_lower_ascii(&val)
+
+        if key == "id" { t.name = sanitize_skin_id(&val) }
+        else if key == "name" || key == "label" { if val.len > 0 { t.label = val + "" } }
+        else if key == "author" { if val.len > 0 { t.author = val + "" } }
+        else if key == "mode" { t.is_dark = vlow != "light" }
+        else if key == "corner_radius" { t.corner_radius = clamp_i(parse_int_def(&val, t.corner_radius), 0, 14) }
+        else if key == "tab_style" { t.tab_style = parse_tab_style(&vlow) }
+        else if key == "density" { t.density = parse_density(&vlow) }
+        else if key == "border_contrast" { t.border_contrast = parse_border_contrast(&vlow) }
+        else if key == "active_line_style" { t.active_line_style = parse_active_line(&vlow) }
+        else if key == "bg_style" { t.bg_style = parse_bg_style(&vlow) }
+        else if key == "bg_strength" { t.bg_strength = clamp_i(parse_int_def(&val, t.bg_strength), 0, 100) }
+        else if key == "bg_image" { t.bg_image = val + "" }
+        else if key == "scrollbar_style" { t.scrollbar_style = parse_scrollbar_style(&vlow) }
+        else if key == "gutter_style" { t.gutter_style = parse_gutter_style(&vlow) }
+        else if key == "mono_font" { t.mono_font = val + "" }
+        else if key == "ui_font" { t.ui_font = val + "" }
+        else {
+            $rgb := -1
+            if !parse_hex_rgb(&val, $&rgb) { -> }
+            s_idx := skin_slot_index_by_key(&key)
+            if s_idx >= 0 {
+                skin_set_slot($&t, s_idx, rgb)
+                if s_idx == SKIN_SLOT_CANVAS { set_canvas = true }
+                else if s_idx == SKIN_SLOT_SURFACE { set_surface = true }
+                else if s_idx == SKIN_SLOT_GUTTER { set_gutter = true }
+                else if s_idx == SKIN_SLOT_CUR_LINE { set_cur_line = true }
+                else if s_idx == SKIN_SLOT_INDENT { set_indent = true }
+            }
+            else if key == "bg_gradient_end" { t.bg_gradient_end = rgb }
+            else if key == "cur_match_bg" { t.cur_match_bg = rgb }
+            else if key == "diag_warn_rgb" { t.diag_warn_rgb = rgb }
+            else if key == "tok_anno" { t.tok_anno = rgb }
+            else if key == "tok_mod" { t.tok_mod = rgb }
+            else if key == "tok_punc" { t.tok_punc = rgb }
+            else if key == "tok_heading" { t.tok_heading = rgb }
+            else if key == "tok_key" { t.tok_key = rgb }
+        }
+    }
+
+    if (set_canvas || set_surface) && !set_gutter {
+        t.gutter_bg = blend_rgb(t.surface_bg, t.canvas_bg, 110)
+    }
+    if set_canvas && !set_cur_line {
+        t.cur_line_bg = blend_rgb(t.elevated_bg, t.canvas_bg, 130)
+    }
+    if set_canvas && !set_indent {
+        t.indent_guide_rgb = blend_rgb(t.border_rgb, t.canvas_bg, 120)
+    }
+    << t
+}
+
+pub fn serialize_skin_xun(th &EditorTheme) string {
+    $o := "# Forge Custom Skin (.skin.xun)\n"
+    o = o + "# Edit any token below and press Cmd+S inside Forge for live hot-reload.\n\n"
+    o = o + "[meta]\n"
+    o = o + "id = \"" + sanitize_skin_id(&th.name) + "\"\n"
+    o = o + "name = \"" + th.label + "\"\n"
+    o = o + "author = \"" + sel_s(th.author.len > 0, th.author + "", "Custom") + "\"\n"
+    o = o + "mode = \"" + sel_s(th.is_dark, "dark", "light") + "\"\n\n"
+    o = o + "[material]\n"
+    o = o + "corner_radius = " + str(clamp_i(th.corner_radius, 0, 14)) + "\n"
+    o = o + "tab_style = \"" + tab_style_name(th.tab_style) + "\"\n"
+    o = o + "density = \"" + density_name(th.density) + "\"\n"
+    o = o + "border_contrast = \"" + border_contrast_name(th.border_contrast) + "\"\n"
+    o = o + "active_line_style = \"" + active_line_name(th.active_line_style) + "\"\n\n"
+    o = o + "[surface]\n"
+    o = o + "bg_style = \"" + bg_style_name(th.bg_style) + "\"\n"
+    o = o + "bg_gradient_end = \"" + format_hex_rgb(th.bg_gradient_end) + "\"\n"
+    o = o + "bg_strength = " + str(clamp_i(th.bg_strength, 0, 100)) + "\n"
+    if th.bg_image.len > 0 { o = o + "bg_image = \"" + th.bg_image + "\"\n" }
+    o = o + "scrollbar_style = \"" + scrollbar_style_name(th.scrollbar_style) + "\"\n"
+    o = o + "gutter_style = \"" + gutter_style_name(th.gutter_style) + "\"\n\n"
+    if th.mono_font.len > 0 || th.ui_font.len > 0 {
+        o = o + "[typography]\n"
+        if th.mono_font.len > 0 { o = o + "mono_font = \"" + th.mono_font + "\"\n" }
+        if th.ui_font.len > 0 { o = o + "ui_font = \"" + th.ui_font + "\"\n" }
+        o = o + "\n"
+    }
+    o = o + "[colors]\n"
+    for si in 0:SKIN_SLOT_COUNT {
+        o = o + skin_slot_key(si) + " = \"" + format_hex_rgb(skin_get_slot(th, si)) + "\"\n"
+    }
+    o = o + "cur_match_bg = \"" + format_hex_rgb(th.cur_match_bg) + "\"\n"
+    o = o + "diag_warn_rgb = \"" + format_hex_rgb(th.diag_warn_rgb) + "\"\n"
+    o = o + "tok_anno = \"" + format_hex_rgb(th.tok_anno) + "\"\n"
+    o = o + "tok_mod = \"" + format_hex_rgb(th.tok_mod) + "\"\n"
+    o = o + "tok_punc = \"" + format_hex_rgb(th.tok_punc) + "\"\n"
+    o = o + "tok_heading = \"" + format_hex_rgb(th.tok_heading) + "\"\n"
+    o = o + "tok_key = \"" + format_hex_rgb(th.tok_key) + "\"\n"
+    << o
+}

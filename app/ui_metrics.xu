@@ -1,0 +1,108 @@
+@forge/app
+
+fcore #forge/core
+frend #forge/render
+
+pub const STUDIO_W = 424
+pub const STUDIO_H = 692
+pub const STUDIO_PAD_X = 14
+pub const STUDIO_HDR_H = 39
+pub const STUDIO_SUBTAB_Y = 48
+pub const STUDIO_SUBTAB_H = 26
+pub const STUDIO_BODY_Y = 86
+pub const STUDIO_FOOTER_OFF = 44
+pub const STUDIO_FOOTER_H = 30
+pub const SLIDER_LBL_W = 58
+pub const SLIDER_TAIL_W = 106
+
+pub const PRESET_GRID_Y = 30
+pub const PRESET_CARD_H = 58
+pub const PRESET_CARD_GAP = 8
+pub const PRESET_HARM_Y = 310
+pub const PRESET_NAME_Y = 384
+pub const PRESET_LIFE_Y = 422
+
+pub const PAL_GRID_Y = 34
+pub const PAL_CARD_H = 44
+pub const PAL_CARD_GAP = 6
+pub const PAL_CTRL_Y = 248
+pub const PAL_SLIDER_Y0 = 288
+pub const PAL_SLIDER_STEP = 34
+pub const PAL_SWATCH_Y = 402
+pub const PAL_HARM_Y = 432
+
+pub const SURF_BG_Y = 22
+pub const SURF_STR_Y = 56
+pub const SURF_IMG_Y = 100
+pub const SURF_RAD_Y = 146
+pub const SURF_TABS_Y = 180
+pub const SURF_DENS_Y = 212
+pub const SURF_ACTLN_Y = 244
+pub const SURF_BDR_Y = 276
+pub const SURF_GUT_Y = 308
+pub const SURF_SCR_Y = 340
+pub const SURF_SIDE_Y = 388
+pub const SURF_DOCK_Y = 420
+
+pub const PREFS_BODY_Y = 52
+pub const PREFS_PROF_Y = 22
+pub const PREFS_CHROME_Y = 90
+pub const PREFS_TABBAR_Y = 124
+pub const PREFS_SIDE_Y = 158
+pub const PREFS_FONT_Y = 226
+pub const PREFS_TAB_Y = 288
+pub const PREFS_CUR_Y = 322
+pub const PREFS_VIEW1_Y = 394
+pub const PREFS_VIEW2_Y = 428
+pub const PREFS_LOC_Y = 500
+
+pub const SIDEBAR_HDR_H = 33
+pub const SIDEBAR_LIST_Y = 38
+pub const SIDEBAR_ROW_H = 26
+pub const OUT_HDR_H = 30
+pub const OUT_ROW_Y = 38
+pub const OUT_ROW_H = 20
+pub const MODAL_ROW_Y = 78
+pub const MODAL_ROW_H = 28
+pub const FIND_BAR_W = 392
+pub const FIND_BAR_H = 40
+pub const FIND_REPL_H = 74
+
+pub fn studio_grid_hit(
+    mx int,
+    my int,
+    lx int,
+    gy int,
+    card_w int,
+    card_h int,
+    gap_x int,
+    gap_y int,
+    cols int,
+    rows int
+) int {
+    if mx < lx || my < gy { << -1 }
+    $sx := card_w + gap_x
+    if sx <= 0 { sx = 1 }
+    $sy := card_h + gap_y
+    if sy <= 0 { sy = 1 }
+    col := (mx - lx) / sx
+    row := (my - gy) / sy
+    if col < 0 || col >= cols || row < 0 || row >= rows { << -1 }
+    << row * cols + col
+}
+
+pub fn studio_row_seg_hit(mx int, x0 int, stride int, count int) int {
+    if mx < x0 || stride <= 0 { << -1 }
+    $st := stride
+    if st <= 0 { st = 1 }
+    idx := (mx - x0) / st
+    if idx < 0 || idx >= count { << -1 }
+    << idx
+}
+
+pub fn tab_item_width(fonts $&frend.FontContext, title &string, compact bool) int {
+    if compact {
+        << fcore.clamp_i(fonts.ui_text_width(11.0, title) + 40, 82, 168)
+    }
+    << fcore.clamp_i(fonts.ui_text_width(11.5, title) + 46, 98, 196)
+}

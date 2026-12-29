@@ -1,0 +1,263 @@
+@forge/editor
+
+fcore #forge/core
+plat #forge/platform
+ftext #forge/text
+fsyn #forge/syntax
+fsrch #forge/search
+ftools #forge/tools
+frend #forge/render
+
+pub struct EditorPane {
+    pub doc ftext.TextDocument
+    pub scroll_y int
+    pub scroll_x int
+    pub viewport frend.EditorViewport
+    pub diags []ftools.Diagnostic
+    pub diag_summary string
+    pub diag_ok bool
+    pub search_matches []fsrch.SearchMatch
+    pub active_match int
+    pub lex_states []int
+    pub cache_version int
+    pub dragging_sel bool
+    pub last_click_row int
+    pub last_click_col int
+    pub last_click_tick int
+    pub click_streak int
+}
+
+pub fn editor_pane_new(doc ftext.TextDocument) EditorPane {
+    $p := EditorPane{
+        doc: doc,
+        scroll_y: 0,
+        scroll_x: 0,
+        viewport: frend.EditorViewport{x: 0, y: 0, w: 800, h: 600, pad_x: 14, pad_y: 8, focused: true},
+        diags: []ftools.Diagnostic{},
+        diag_summary: "",
+        diag_ok: true,
+        search_matches: []fsrch.SearchMatch{},
+        active_match: -1,
+        lex_states: []int{},
+        cache_version: -1,
+        dragging_sel: false,
+        last_click_row: -1,
+        last_click_col: -1,
+        last_click_tick: -100,
+        click_streak: 0
+    }
+    p.refresh_analysis()
+    << p
+}
+
+pub fn editor_pane_clone(src &EditorPane) EditorPane {
+    $pieces := []ftext.Piece{}
+    for i in 0:src.doc.table.pieces.len {
+        pc := src.doc.table.pieces[i]
+        pieces.push(ftext.Piece{is_add: pc.is_add, start: pc.start, length: pc.length, lf_count: pc.lf_count})
+    }
+    $cursors := []ftext.Cursor{}
+    for i in 0:src.doc.cursors.len {
+        cr := src.doc.cursors[i]
+        cursors.push(ftext.Cursor{anchor: cr.anchor, head: cr.head, desired_vcol: cr.desired_vcol})
+    }
+    $undos := []ftext.EditOp{}
+    for i in 0:src.doc.history.undo_stack.len {
+        u := &src.doc.history.undo_stack[i]
+        undos.push(ftext.EditOp{offset: u.offset, deleted: u.deleted + "", inserted: u.inserted + "", before_anchor: u.before_anchor, before_head: u.before_head, after_anchor: u.after_anchor, after_head: u.after_head, group_kind: u.group_kind})
+    }
+    $redos := []ftext.EditOp{}
+    for i in 0:src.doc.history.redo_stack.len {
+        r := &src.doc.history.redo_stack[i]
+        redos.push(ftext.EditOp{offset: r.offset, deleted: r.deleted + "", inserted: r.inserted + "", before_anchor: r.before_anchor, before_head: r.before_head, after_anchor: r.after_anchor, after_head: r.after_head, group_kind: r.group_kind})
+    }
+    $diags := []ftools.Diagnostic{}
+    for i in 0:src.diags.len {
+        d := &src.diags[i]
+        diags.push(ftools.Diagnostic{line: d.line, col: d.col, severity: d.severity, message: d.message + ""})
+    }
+    $matches := []fsrch.SearchMatch{}
+    for i in 0:src.search_matches.len {
+        m := src.search_matches[i]
+        matches.push(fsrch.SearchMatch{line: m.line, start_col: m.start_col, end_col: m.end_col, byte_start: m.byte_start, byte_end: m.byte_end})
+    }
+    $lxs := []int{}
+    for i in 0:src.lex_states.len { lxs.push(src.lex_states[i]) }
+    doc := ftext.TextDocument{
+        path: src.doc.path + "",
+        title: src.doc.title + "",
+        lang_id: src.doc.lang_id,
+        crlf: src.doc.crlf,
+        read_only: src.doc.read_only,
+        dirty: src.doc.dirty,
+        version: src.doc.version,
+        saved_version: src.doc.saved_version,
+        table: ftext.PieceTable{orig_buf: src.doc.table.orig_buf + "", add_buf: src.doc.table.add_buf + "", pieces: pieces, total_len: src.doc.table.total_len, total_lines: src.doc.table.total_lines},
+        history: ftext.EditHistory{undo_stack: undos, redo_stack: redos, max_ops: src.doc.history.max_ops},
+        cursors: cursors
+    }
+    << EditorPane{
+        doc: doc,
+        scroll_y: src.scroll_y,
+        scroll_x: src.scroll_x,
+        viewport: frend.EditorViewport{x: src.viewport.x, y: src.viewport.y, w: src.viewport.w, h: src.viewport.h, pad_x: src.viewport.pad_x, pad_y: src.viewport.pad_y, focused: src.viewport.focused},
+        diags: diags,
+        diag_summary: src.diag_summary + "",
+        diag_ok: src.diag_ok,
+        search_matches: matches,
+        active_match: src.active_match,
+        lex_states: lxs,
+        cache_version: src.cache_version,
+        dragging_sel: false,
+        last_click_row: src.last_click_row,
+        last_click_col: src.last_click_col,
+        last_click_tick: src.last_click_tick,
+        click_streak: src.click_streak
+    }
+}
+
+pub fn editor_pane_open_file(path string) EditorPane {
+    sentinel := "__FORGE_MISSING__"
+    $body := plat.try_read(path + "", sentinel + "")
+    $is_missing := body == sentinel
+    if is_missing {
+        if fcore.ends_with(&path, ".xu") { body = ftext.default_hello_xu() }
+        else { body = "" }
+    }
+    $first_line := ""
+    nl := fcore.index_of_byte(&body, 10, 0)
+    if nl > 0 { first_line = body[0:nl] }
+    else if body.len > 0 { first_line = body + "" }
+    lang := fsyn.detect_language_with_head(&path, &first_line)
+    $doc := ftext.doc_from_string(path, &body, lang)
+    if is_missing && body.len > 0 { doc.dirty = false }
+    << editor_pane_new(doc)
+}
+
+pub fn (p $&EditorPane) set_language(lang_id int) {
+    p.doc.lang_id = lang_id
+    p.cache_version = -1
+    p.refresh_analysis()
+}
+
+pub fn (p $&EditorPane) rebuild_block_cmt_cache() {
+    if p.cache_version == p.doc.version && p.lex_states.len == p.doc.line_count() { << }
+    p.cache_version = p.doc.version
+    lc := p.doc.line_count()
+    $states := []int{}
+    $st := fsyn.LEX_NORMAL
+    lid := p.doc.lang_id
+    track := fsyn.language_tracks_multiline(lid)
+    for r in 0:lc {
+        states.push(st)
+        if track && r < 4096 {
+            ln := p.doc.line_text(r)
+            _ := fsyn.lex_line_state(lid, &ln, $&st)
+        }
+    }
+    p.lex_states = states
+}
+
+pub fn (p $&EditorPane) refresh_analysis() {
+    res := ftools.analyze_document(&p.doc)
+    $d_copy := []ftools.Diagnostic{}
+    for i in 0:res.diags.len {
+        d := &res.diags[i]
+        d_copy.push(ftools.Diagnostic{line: d.line, col: d.col, severity: d.severity, message: d.message + ""})
+    }
+    p.diags = d_copy
+    p.diag_summary = res.summary + ""
+    p.diag_ok = res.ok
+    p.rebuild_block_cmt_cache()
+}
+
+pub fn (p $&EditorPane) refresh_search(query &string, opts &fsrch.SearchOptions) {
+    if query.len == 0 {
+        p.search_matches = []fsrch.SearchMatch{}
+        p.active_match = -1
+        <<
+    }
+    p.search_matches = fsrch.find_all_matches(&p.doc, query, opts)
+    if p.search_matches.len == 0 {
+        p.active_match = -1
+    } else if p.active_match < 0 || p.active_match >= p.search_matches.len {
+        p.active_match = fsrch.find_next_index(&p.search_matches, p.doc.primary_offset())
+    }
+}
+
+pub fn (p $&EditorPane) ensure_scroll_visible(cfg &fcore.ForgeConfig, fonts &frend.FontContext) {
+    lc := p.doc.line_count()
+    ch := fcore.max_i(12, fonts.cell_h)
+    cw := fcore.max_i(6, fonts.cell_w)
+    max_vis := frend.visible_line_capacity(&p.viewport, ch)
+    $row := 0
+    $col := 0
+    p.doc.primary_line_col($&row, $&col)
+    if row < p.scroll_y { p.scroll_y = row }
+    else if row >= p.scroll_y + max_vis { p.scroll_y = row - max_vis + 1 }
+    max_sy := fcore.max_i(0, lc - 1)
+    p.scroll_y = fcore.clamp_i(p.scroll_y, 0, max_sy)
+
+    ln := p.doc.line_text(row)
+    vcol := fcore.line_visual_col(&ln, col, cfg.tab_size)
+    gw := frend.gutter_width(cfg, lc, cw)
+    mm_w := frend.minimap_width(cfg, p.viewport.w)
+    code_w := fcore.max_i(80, p.viewport.w - gw - mm_w - frend.SCROLLBAR_W - 24)
+    cx := vcol * cw
+    if cx < p.scroll_x { p.scroll_x = fcore.max_i(0, cx - cw * 2) }
+    else if cx + cw * 2 > p.scroll_x + code_w { p.scroll_x = cx + cw * 2 - code_w }
+    if p.scroll_x < 0 { p.scroll_x = 0 }
+}
+
+pub fn (p $&EditorPane) jump_to_line_col(line_1b int, col_1b int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) {
+    r := fcore.clamp_i(line_1b - 1, 0, p.doc.line_count() - 1)
+    c := fcore.max_i(0, col_1b - 1)
+    p.doc.set_cursor_line_col(r, c, false)
+    p.ensure_scroll_visible(cfg, fonts)
+}
+
+pub fn (p $&EditorPane) render(
+    raster $&plat.SwRaster,
+    fonts $&frend.FontContext,
+    th &fcore.EditorTheme,
+    cfg &fcore.ForgeConfig,
+    cursor_on bool,
+    bg_img &plat.BgImage
+) {
+    p.rebuild_block_cmt_cache()
+    frend.render_editor_canvas(
+        raster,
+        fonts,
+        th,
+        cfg,
+        &p.viewport,
+        &p.doc,
+        p.scroll_y,
+        p.scroll_x,
+        &p.search_matches,
+        p.active_match,
+        &p.diags,
+        cursor_on,
+        &p.lex_states,
+        bg_img
+    )
+}
+
+pub fn (p &EditorPane) diagnostics_json() string {
+    $row := 0
+    $col := 0
+    p.doc.primary_line_col($&row, $&col)
+    row += 1
+    col += 1
+    $out := "{\"path\":\"" + fcore.json_escape(&p.doc.path) + "\""
+    out = out + ",\"language\":\"" + fsyn.language_name(p.doc.lang_id) + "\""
+    out = out + ",\"lines\":" + str(p.doc.line_count())
+    out = out + ",\"bytes\":" + str(p.doc.table.total_len)
+    out = out + ",\"cursor_line\":" + str(row)
+    out = out + ",\"cursor_col\":" + str(col)
+    out = out + ",\"dirty\":" + fcore.sel_s(p.doc.dirty, "true", "false")
+    out = out + ",\"diag_ok\":" + fcore.sel_s(p.diag_ok, "true", "false")
+    out = out + ",\"diag_count\":" + str(p.diags.len)
+    out = out + ",\"summary\":\"" + fcore.json_escape(&p.diag_summary) + "\"}"
+    << out
+}

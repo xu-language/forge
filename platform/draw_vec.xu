@@ -1,0 +1,231 @@
+@forge/platform
+
+fcore #forge/core
+
+pub fn (r $&SwRaster) draw_vec_split(x int, y int, rgb int) {
+    r.draw_rounded_border(x, y, 12, 10, 2, rgb)
+    r.fill_rect(x + 6, y + 1, 1, 8, rgb)
+}
+
+pub fn (r $&SwRaster) draw_vec_sidebar(x int, y int, rgb int, filled bool) {
+    r.draw_rounded_border(x, y, 12, 10, 2, rgb)
+    r.fill_rect(x + 4, y + 1, 1, 8, rgb)
+    if filled {
+        r.fill_rect_alpha(x + 1, y + 1, 3, 8, rgb, 190)
+    }
+}
+
+pub fn (r $&SwRaster) draw_vec_close(cx int, cy int, half int, rgb int) {
+    h := fcore.clamp_i(half, 2, 6)
+    $d := -h
+    while d <= h {
+        r.put_pixel_blend(cx + d, cy + d, rgb, 240)
+        r.put_pixel_blend(cx + d, cy - d, rgb, 240)
+        if d > -h && d < h {
+            r.put_pixel_blend(cx + d + 1, cy + d, rgb, 90)
+            r.put_pixel_blend(cx + d + 1, cy - d, rgb, 90)
+        }
+        d += 1
+    }
+}
+
+pub fn (r $&SwRaster) draw_vec_plus(cx int, cy int, half int, rgb int) {
+    h := fcore.clamp_i(half, 2, 6)
+    r.fill_rect(cx - h, cy, h * 2 + 1, 1, rgb)
+    r.fill_rect(cx, cy - h, 1, h * 2 + 1, rgb)
+}
+
+pub fn (r $&SwRaster) draw_vec_chevron_right(x int, y int, rgb int) {
+    r.put_pixel_blend(x, y, rgb, 220)
+    r.put_pixel_blend(x + 1, y + 1, rgb, 235)
+    r.put_pixel_blend(x + 2, y + 2, rgb, 245)
+    r.put_pixel_blend(x + 3, y + 3, rgb, 255)
+    r.put_pixel_blend(x + 2, y + 4, rgb, 245)
+    r.put_pixel_blend(x + 1, y + 5, rgb, 235)
+    r.put_pixel_blend(x, y + 6, rgb, 220)
+}
+
+pub fn (r $&SwRaster) draw_vec_chevron_down(x int, y int, rgb int) {
+    r.put_pixel_blend(x, y + 1, rgb, 220)
+    r.put_pixel_blend(x + 1, y + 2, rgb, 235)
+    r.put_pixel_blend(x + 2, y + 3, rgb, 245)
+    r.put_pixel_blend(x + 3, y + 4, rgb, 255)
+    r.put_pixel_blend(x + 4, y + 3, rgb, 245)
+    r.put_pixel_blend(x + 5, y + 2, rgb, 235)
+    r.put_pixel_blend(x + 6, y + 1, rgb, 220)
+}
+
+pub fn (r $&SwRaster) draw_vec_check(x int, y int, rgb int) {
+    r.put_pixel_blend(x, y + 3, rgb, 240)
+    r.put_pixel_blend(x + 1, y + 4, rgb, 255)
+    r.put_pixel_blend(x + 2, y + 5, rgb, 255)
+    r.put_pixel_blend(x + 3, y + 4, rgb, 255)
+    r.put_pixel_blend(x + 4, y + 3, rgb, 255)
+    r.put_pixel_blend(x + 5, y + 2, rgb, 255)
+    r.put_pixel_blend(x + 6, y + 1, rgb, 240)
+}
+
+pub fn (r $&SwRaster) draw_vec_folder(x int, y int, rgb int, open bool) {
+    // Clean 12x9 pixel-aligned folder icon
+    r.fill_rect(x + 1, y + 1, 4, 1, rgb)
+    r.fill_rect(x, y + 2, 1, 7, rgb)
+    r.fill_rect(x + 5, y + 2, 6, 1, rgb)
+    r.fill_rect(x, y + 8, 12, 1, rgb)
+    r.fill_rect(x + 11, y + 3, 1, 6, rgb)
+    if open {
+        r.fill_rect_alpha(x + 1, y + 4, 10, 4, rgb, 120)
+        r.fill_rect(x + 1, y + 4, 10, 1, rgb)
+    } else {
+        r.fill_rect_alpha(x + 1, y + 3, 10, 5, rgb, 75)
+    }
+}
+
+pub fn (r $&SwRaster) draw_vec_pin(x int, y int, rgb int, pinned bool) {
+    // Clean 10x10 dock / pin icon
+    if pinned {
+        r.fill_rect(x + 2, y + 1, 6, 2, rgb)
+        r.fill_rect(x + 3, y + 3, 4, 3, rgb)
+        r.fill_rect(x + 1, y + 6, 8, 1, rgb)
+        r.fill_rect(x + 4, y + 7, 2, 3, rgb)
+    } else {
+        r.draw_border(x + 2, y + 1, 6, 5, rgb)
+        r.fill_rect(x + 1, y + 6, 8, 1, rgb)
+        r.fill_rect(x + 4, y + 7, 1, 3, rgb)
+    }
+}
+
+pub fn (r $&SwRaster) draw_vec_lock(x int, y int, rgb int, locked bool) {
+    // Clean 10x11 padlock icon
+    if locked {
+        r.fill_rect(x + 3, y, 4, 1, rgb)
+        r.fill_rect(x + 2, y + 1, 1, 4, rgb)
+        r.fill_rect(x + 7, y + 1, 1, 4, rgb)
+        r.fill_rounded_rect(x + 1, y + 4, 8, 6, 2, rgb)
+    } else {
+        r.fill_rect(x + 3, y, 4, 1, rgb)
+        r.fill_rect(x + 2, y + 1, 1, 3, rgb)
+        r.fill_rect(x + 7, y + 1, 1, 2, rgb)
+        r.draw_rounded_border(x + 1, y + 4, 8, 6, 2, rgb)
+    }
+}
+
+pub fn (r $&SwRaster) fill_v_gradient(x int, y int, w int, h int, rgb_top int, rgb_bot int) {
+    if w <= 0 || h <= 0 { << }
+    r0 := (rgb_top >> 16) & 255
+    g0 := (rgb_top >> 8) & 255
+    b0 := rgb_top & 255
+    dr := ((rgb_bot >> 16) & 255) - r0
+    dg := ((rgb_bot >> 8) & 255) - g0
+    db := (rgb_bot & 255) - b0
+    $denom := h - 1
+    if denom <= 0 { denom = 1 }
+    for ly in 0:h {
+        cr := fcore.clamp_i(r0 + (dr * ly) / denom, 0, 255)
+        cg := fcore.clamp_i(g0 + (dg * ly) / denom, 0, 255)
+        cb := fcore.clamp_i(b0 + (db * ly) / denom, 0, 255)
+        r.fill_rect(x, y + ly, w, 1, (cr << 16) | (cg << 8) | cb)
+    }
+}
+
+pub fn (r $&SwRaster) fill_dot_pattern(x int, y int, w int, h int, rgb int, spacing int, alpha int) {
+    a := fcore.clamp_i(alpha, 0, 255)
+    if w <= 0 || h <= 0 || a <= 0 { << }
+    $sp := fcore.clamp_i(spacing, 8, 64)
+    if sp <= 0 { sp = 20 }
+    r.mark_dirty_rows(y, y + h)
+    $py := y + sp / 2
+    y1 := fcore.min_i(r.height, y + h)
+    x1 := fcore.min_i(r.width, x + w)
+    while py < y1 {
+        $px := x + sp / 2
+        while px < x1 {
+            r.put_pixel_blend(px, py, rgb, a)
+            r.put_pixel_blend(px + 1, py, rgb, a / 2)
+            r.put_pixel_blend(px, py + 1, rgb, a / 2)
+            px += sp
+        }
+        py += sp
+    }
+}
+
+pub fn (r $&SwRaster) fill_grid_pattern(x int, y int, w int, h int, rgb int, spacing int, alpha int) {
+    a := fcore.clamp_i(alpha, 0, 255)
+    if w <= 0 || h <= 0 || a <= 0 { << }
+    $sp := fcore.clamp_i(spacing, 12, 96)
+    if sp <= 0 { sp = 24 }
+    $px := x + sp
+    x1 := x + w
+    while px < x1 {
+        r.fill_rect_alpha(px, y, 1, h, rgb, a)
+        px += sp
+    }
+    $py := y + sp
+    y1 := y + h
+    while py < y1 {
+        r.fill_rect_alpha(x, py, w, 1, rgb, a)
+        py += sp
+    }
+}
+
+pub fn (r $&SwRaster) blit_bg_image_cover(x int, y int, w int, h int, img &BgImage, base_rgb int, opacity_pct int) {
+    r.fill_rect(x, y, w, h, base_rgb)
+    if img.width <= 0 || img.height <= 0 || w <= 0 || h <= 0 { << }
+    if img.rgba.len < img.width * img.height * 4 { << }
+    op := fcore.clamp_i(opacity_pct, 0, 100)
+    if op <= 0 { << }
+    a_base := (op * 255 + 50) / 100
+    iw := img.width
+    ih := img.height
+    $cw := iw
+    $ch := ih
+    $sx0 := 0
+    $sy0 := 0
+    $dh := h
+    if dh <= 0 { dh = 1 }
+    $dw := w
+    if dw <= 0 { dw = 1 }
+    if iw * h >= ih * w {
+        cw = fcore.clamp_i((ih * w) / dh, 1, iw)
+        sx0 = (iw - cw) / 2
+    } else {
+        ch = fcore.clamp_i((iw * h) / dw, 1, ih)
+        sy0 = (ih - ch) / 2
+    }
+    x0 := fcore.clamp_i(x, 0, r.width)
+    y0 := fcore.clamp_i(y, 0, r.height)
+    x1 := fcore.clamp_i(x + w, 0, r.width)
+    y1 := fcore.clamp_i(y + h, 0, r.height)
+    if x0 >= x1 || y0 >= y1 { << }
+    r.mark_dirty_rows(y0, y1)
+    base := r.pix_ptr() as usize
+    if base == usize(0) { << }
+    br := (base_rgb >> 16) & 255
+    bg := (base_rgb >> 8) & 255
+    bb := base_rgb & 255
+    unsafe {
+        $dy := y0
+        while dy < y1 {
+            src_y := fcore.clamp_i(sy0 + ((dy - y) * ch) / dh, 0, ih - 1)
+            row_off := src_y * iw
+            $dp := base + usize((dy * r.width + x0) * 4)
+            $dx := x0
+            while dx < x1 {
+                src_x := fcore.clamp_i(sx0 + ((dx - x) * cw) / dw, 0, iw - 1)
+                idx := (row_off + src_x) * 4
+                sr := int(img.rgba[idx])
+                sg := int(img.rgba[idx + 1])
+                sb := int(img.rgba[idx + 2])
+                sa := int(img.rgba[idx + 3])
+                ea := (a_base * sa + 127) / 255
+                inv := 255 - ea
+                nr := (sr * ea + br * inv + 127) / 255
+                ng := (sg * ea + bg * inv + 127) / 255
+                nb := (sb * ea + bb * inv + 127) / 255
+                *(dp as *raw u32) = u32(0xFF000000) | u32((nr << 16) | (ng << 8) | nb)
+                dp += usize(4)
+                dx += 1
+            }
+            dy += 1
+        }
+    }
+}

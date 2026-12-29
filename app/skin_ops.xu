@@ -1,0 +1,323 @@
+@forge/app
+
+fcore #forge/core
+fi18n #forge/i18n
+plat #forge/platform
+frend #forge/render
+
+fn skin_id_from_path(path &string) string {
+    base := fcore.path_basename(path)
+    low := fcore.to_lower_ascii(&base)
+    if fcore.ends_with(&low, ".skin.xun") && base.len > 9 {
+        raw_id := base[0 : base.len - 9]
+        << fcore.sanitize_skin_id(&raw_id)
+    }
+    << fcore.sanitize_skin_id(&base)
+}
+
+fn (a $&ForgeApp) upsert_skin(th fcore.EditorTheme, path string) {
+    low := fcore.to_lower_ascii(&th.name)
+    for i in 0:a.skins.len {
+        if fcore.to_lower_ascii(&a.skins[i].name) == low {
+            a.skins[i] = fcore.theme_clone(&th)
+            a.skin_paths[i] = path + ""
+            <<
+        }
+    }
+    a.skins.push(fcore.theme_clone(&th))
+    a.skin_paths.push(path + "")
+}
+
+pub fn (a $&ForgeApp) reload_skins() {
+    a.skins = []fcore.EditorTheme{}
+    a.skin_paths = []string{}
+    names := fcore.builtin_theme_names()
+    for i in 0:names.len {
+        nm := names[i] + ""
+        a.skins.push(fcore.theme_by_name(&nm))
+        a.skin_paths.push("")
+    }
+    files := plat.platform_discover_skin_files(&a.root_dir)
+    for i in 0:files.len {
+        fp := files[i] + ""
+        raw := plat.try_read(fp + "", "")
+        if raw.len > 0 {
+            fid := skin_id_from_path(&fp)
+            sk := fcore.parse_skin_xun(&raw, &fid)
+            a.upsert_skin(sk, fcore.normalize_rel_path(&fp))
+        }
+    }
+}
+
+pub fn (a &ForgeApp) find_skin_base(id &string) fcore.EditorTheme {
+    low := fcore.to_lower_ascii(id)
+    for i in 0:a.skins.len {
+        if fcore.to_lower_ascii(&a.skins[i].name) == low {
+            << fcore.theme_clone(&a.skins[i])
+        }
+    }
+    << fcore.theme_by_name(id)
+}
+
+pub fn (a &ForgeApp) active_skin_path() string {
+    low := fcore.to_lower_ascii(&a.cfg.theme_name)
+    for i in 0:a.skins.len {
+        if fcore.to_lower_ascii(&a.skins[i].name) == low {
+            << a.skin_paths[i] + ""
+        }
+    }
+    << ""
+}
+
+pub fn (a $&ForgeApp) sync_skin_hex_buf() {
+    col := fcore.skin_get_slot(&a.theme, a.skin_slot_idx)
+    a.skin_hex_buf = fcore.format_hex_rgb(col)
+}
+
+pub fn (a $&ForgeApp) ensure_bg_image_loaded() {
+    want := a.theme.bg_image + ""
+    if want.len == 0 {
+        if a.bg_img.path.len > 0 {
+            a.bg_img = plat.bg_image_empty()
+        }
+        <<
+    }
+    if a.bg_img.path == want && a.bg_img.width > 0 { << }
+    a.bg_img = plat.platform_load_bg_image(&want)
+}
+
+pub fn (a $&ForgeApp) refresh_effective_theme() {
+    base := a.find_skin_base(&a.cfg.theme_name)
+    a.theme = fcore.resolve_effective_theme_from_base(&a.cfg, &base)
+    if !a.skin_hex_focus {
+        a.sync_skin_hex_buf()
+    }
+    if !a.skin_bg_focus {
+        a.skin_bg_buf = a.theme.bg_image + ""
+    }
+}
+
+pub fn (a $&ForgeApp) clear_skin_overrides() {
+    fcore.config_clear_all_skin_overrides($&a.cfg)
+}
+
+pub fn (a $&ForgeApp) clear_color_overrides_only() {
+    fcore.config_clear_color_overrides($&a.cfg)
+}
+
+pub fn (a $&ForgeApp) push_skin_undo() {
+    if a.skin_undo.len >= 32 {
+        $trimmed := []fcore.SkinOverrideSet{}
+        for i in 1:a.skin_undo.len {
+            trimmed.push(fcore.skin_overrides_clone(&a.skin_undo[i]))
+        }
+        a.skin_undo = trimmed
+    }
+    a.skin_undo.push(fcore.skin_overrides_clone(&a.cfg.skin_ov))
+    a.skin_redo = []fcore.SkinOverrideSet{}
+}
+
+pub fn (a $&ForgeApp) undo_skin_edit() bool {
+    if a.skin_undo.len == 0 { << false }
+    a.skin_redo.push(fcore.skin_overrides_clone(&a.cfg.skin_ov))
+    last_i := a.skin_undo.len - 1
+    prev := fcore.skin_overrides_clone(&a.skin_undo[last_i])
+    $next_u := []fcore.SkinOverrideSet{}
+    for i in 0:last_i {
+        next_u.push(fcore.skin_overrides_clone(&a.skin_undo[i]))
+    }
+    a.skin_undo = next_u
+    a.cfg.skin_ov = prev
+    fcore.config_sync_legacy_slots($&a.cfg)
+    a.skin_hex_focus = false
+    a.refresh_effective_theme()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) redo_skin_edit() bool {
+    if a.skin_redo.len == 0 { << false }
+    a.skin_undo.push(fcore.skin_overrides_clone(&a.cfg.skin_ov))
+    last_i := a.skin_redo.len - 1
+    nxt := fcore.skin_overrides_clone(&a.skin_redo[last_i])
+    $next_r := []fcore.SkinOverrideSet{}
+    for i in 0:last_i {
+        next_r.push(fcore.skin_overrides_clone(&a.skin_redo[i]))
+    }
+    a.skin_redo = next_r
+    a.cfg.skin_ov = nxt
+    fcore.config_sync_legacy_slots($&a.cfg)
+    a.skin_hex_focus = false
+    a.refresh_effective_theme()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) apply_skin_by_id_or_path(id_or_path string) bool {
+    $resolved := ""
+    if fcore.is_skin_file(&id_or_path) {
+        raw := plat.try_read(id_or_path + "", "")
+        if raw.len == 0 { << false }
+        fid := skin_id_from_path(&id_or_path)
+        sk := fcore.parse_skin_xun(&raw, &fid)
+        resolved = sk.name + ""
+        a.upsert_skin(sk, fcore.normalize_rel_path(&id_or_path))
+    } else {
+        low := fcore.to_lower_ascii(&id_or_path)
+        $found := false
+        for i in 0:a.skins.len {
+            if fcore.to_lower_ascii(&a.skins[i].name) == low {
+                found = true
+                resolved = a.skins[i].name + ""
+                <-
+            }
+        }
+        if !found {
+            bt := fcore.theme_by_name(&id_or_path)
+            resolved = bt.name + ""
+        }
+    }
+    a.push_skin_undo()
+    if a.cfg.lock_skin_geometry {
+        a.clear_color_overrides_only()
+    } else {
+        a.clear_skin_overrides()
+    }
+    a.cfg.theme_name = resolved
+    a.skin_hex_focus = false
+    a.refresh_effective_theme()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) hot_reload_skin_file(path &string, raw &string) {
+    fid := skin_id_from_path(path)
+    sk := fcore.parse_skin_xun(raw, &fid)
+    sk_id := sk.name + ""
+    sk_lbl := sk.label + ""
+    a.upsert_skin(sk, fcore.normalize_rel_path(path))
+    a.clear_skin_overrides()
+    a.cfg.theme_name = sk_id
+    a.skin_hex_focus = false
+    a.refresh_effective_theme()
+    a.show_toast(fi18n.tr(a.locale, "forge.skin_reloaded"), sk_lbl)
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) set_skin_slot_rgb(slot int, rgb int) {
+    c := fcore.sel_i(rgb < 0, -1, rgb & 0x00FFFFFF)
+    fcore.config_set_slot_override($&a.cfg, slot, c)
+    a.refresh_effective_theme()
+    a.needs_full_redraw = true
+}
+
+fn (a $&ForgeApp) apply_generated_palette(gen &fcore.EditorTheme) {
+    a.cfg.skin_ov.is_dark_ov = fcore.sel_i(gen.is_dark, 1, 0)
+    a.cfg.skin_ov.bg_gradient_end = gen.bg_gradient_end
+    for si in 0:fcore.SKIN_SLOT_COUNT {
+        v := fcore.skin_get_slot(gen, si)
+        fcore.skin_overrides_set_slot($&a.cfg.skin_ov, si, v)
+    }
+    fcore.config_sync_legacy_slots($&a.cfg)
+    a.skin_hex_focus = false
+    a.refresh_effective_theme()
+    a.needs_full_redraw = true
+}
+
+pub fn (a $&ForgeApp) harmonize_from_accent() {
+    a.push_skin_undo()
+    gen := fcore.generate_harmonized_skin(a.theme.accent_rgb, a.theme.is_dark, a.theme.label + "")
+    a.apply_generated_palette(&gen)
+    a.show_toast(fi18n.tr(a.locale, "forge.skin_harmonize"), fcore.format_hex_rgb(a.theme.accent_rgb))
+}
+
+pub fn (a $&ForgeApp) invert_active_skin() {
+    a.push_skin_undo()
+    inv := fcore.invert_skin_mode(&a.theme)
+    a.apply_generated_palette(&inv)
+    mode_lbl := fcore.sel_s(inv.is_dark, "Dark", "Light")
+    a.show_toast(fi18n.tr(a.locale, "forge.skin_invert"), mode_lbl)
+}
+
+fn (a $&ForgeApp) persist_skin_snapshot(snap fcore.EditorTheme, toast_key string, err_msg string, sync_name bool) string {
+    data := fcore.serialize_skin_xun(&snap)
+    $out_path := ""
+    if !plat.platform_save_user_skin(&snap.name, &data, $&out_path) {
+        a.show_toast("Error", err_msg)
+        << ""
+    }
+    snap_id := snap.name + ""
+    snap_lbl := snap.label + ""
+    a.upsert_skin(snap, fcore.normalize_rel_path(&out_path))
+    a.clear_skin_overrides()
+    a.cfg.theme_name = snap_id
+    if sync_name {
+        a.skin_name_buf = snap_lbl + ""
+    } else {
+        a.skin_hex_focus = false
+        a.skin_name_focus = false
+    }
+    a.refresh_effective_theme()
+    a.show_toast(fi18n.tr(a.locale, toast_key), snap_lbl)
+    a.needs_full_redraw = true
+    << out_path
+}
+
+pub fn (a $&ForgeApp) save_current_as_custom_skin() string {
+    $snap := fcore.theme_clone(&a.theme)
+    typed := a.skin_name_buf + ""
+    if typed.len > 0 {
+        snap.label = typed + ""
+        snap.name = fcore.sanitize_skin_id(&typed)
+        snap.author = "User"
+        snap.is_custom = true
+    } else if !snap.is_custom {
+        a.note_seq += 1
+        base_id := fcore.sanitize_skin_id(&snap.name)
+        snap.name = "custom-" + base_id + "-" + str(a.note_seq)
+        snap.label = "Custom " + snap.label
+        snap.author = "User"
+        snap.is_custom = true
+    }
+    << a.persist_skin_snapshot(snap, "forge.skin_saved", "Could not save custom skin", false)
+}
+
+pub fn (a $&ForgeApp) clone_active_skin() string {
+    a.note_seq += 1
+    $snap := fcore.theme_clone(&a.theme)
+    snap.label = snap.label + " Copy"
+    snap.name = fcore.sanitize_skin_id(&snap.name) + "-copy-" + str(a.note_seq)
+    snap.author = "User"
+    snap.is_custom = true
+    << a.persist_skin_snapshot(snap, "forge.skin_clone", "Could not clone skin", true)
+}
+
+pub fn (a $&ForgeApp) delete_active_custom_skin() bool {
+    if !a.theme.is_custom { << false }
+    sp := a.active_skin_path()
+    if sp.len == 0 { << false }
+    del_lbl := a.theme.label + ""
+    if !plat.platform_delete_user_skin(&sp) {
+        a.show_toast("Error", "Delete failed")
+        << false
+    }
+    a.cfg.theme_name = "obsidian-dark"
+    a.clear_skin_overrides()
+    a.reload_skins()
+    a.refresh_effective_theme()
+    a.show_toast(fi18n.tr(a.locale, "forge.skin_deleted"), del_lbl)
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&ForgeApp) open_active_skin_source(fonts &frend.FontContext) {
+    $sp := a.active_skin_path()
+    if sp.len == 0 {
+        sp = a.save_current_as_custom_skin()
+    }
+    if sp.len > 0 {
+        a.open_file(sp, 1, 1, fonts)
+        if !a.cfg.studio_docked { a.prefs_open = false }
+        a.show_toast(fi18n.tr(a.locale, "forge.skin_edit_src"), "Cmd+S -> live reload")
+    }
+}

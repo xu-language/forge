@@ -1,0 +1,326 @@
+@forge/editor
+
+fcore #forge/core
+plat #forge/platform
+fsyn #forge/syntax
+frend #forge/render
+
+fn (p &EditorPane) hit_test_doc_pos(mx int, my int, cfg &fcore.ForgeConfig, fonts &frend.FontContext, out_r $&int, out_c $&int) {
+    lc := p.doc.line_count()
+    $ch := fcore.max_i(12, fonts.cell_h)
+    if ch <= 0 { ch = 12 }
+    $cw := fcore.max_i(6, fonts.cell_w)
+    if cw <= 0 { cw = 6 }
+    row := fcore.clamp_i(p.scroll_y + (my - (p.viewport.y + frend.vp_pad_y(&p.viewport))) / ch, 0, lc - 1)
+    origin_x := frend.code_origin_x(&p.viewport, cfg, lc, cw) - p.scroll_x
+    vcol := fcore.max_i(0, (mx - origin_x + cw / 2) / cw)
+    ln := p.doc.line_text(row)
+    col := fcore.visual_col_to_byte(&ln, vcol, cfg.tab_size)
+    *out_r = row
+    *out_c = col
+}
+
+pub fn (p $&EditorPane) handle_pointer_down(mx int, my int, mods int, now_tick int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
+    if mx < p.viewport.x || mx >= p.viewport.x + p.viewport.w || my < p.viewport.y || my >= p.viewport.y + p.viewport.h {
+        << false
+    }
+    lc := p.doc.line_count()
+    mm_w := frend.minimap_width(cfg, p.viewport.w)
+    if mm_w > 0 && mx >= p.viewport.x + p.viewport.w - mm_w {
+        ch := fcore.max_i(12, fonts.cell_h)
+        max_vis := frend.visible_line_capacity(&p.viewport, ch)
+        rel_y := fcore.clamp_i(my - p.viewport.y, 0, p.viewport.h)
+        $vh := fcore.max_i(1, p.viewport.h)
+        if vh <= 0 { vh = 1 }
+        target_l := (rel_y * lc) / vh
+        p.scroll_y = fcore.clamp_i(target_l - max_vis / 2, 0, fcore.max_i(0, lc - 1))
+        << true
+    }
+    $r := 0
+    $c := 0
+    p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
+    same_spot := r == p.last_click_row && (c - p.last_click_col >= -2 && c - p.last_click_col <= 2) && (now_tick - p.last_click_tick <= 35)
+    if same_spot { p.click_streak += 1 } else { p.click_streak = 1 }
+    p.last_click_row = r
+    p.last_click_col = c
+    p.last_click_tick = now_tick
+
+    if p.click_streak == 2 {
+        off := p.doc.table.line_col_to_offset(r, c)
+        p.doc.select_word_at(off)
+    } else if p.click_streak >= 3 {
+        p.doc.select_line_at(r)
+        p.click_streak = 0
+    } else {
+        ext := (mods & fcore.MOD_SHIFT) != 0
+        p.doc.set_cursor_line_col(r, c, ext)
+        p.dragging_sel = true
+    }
+    << true
+}
+
+pub fn (p $&EditorPane) handle_pointer_move(mx int, my int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
+    if !p.dragging_sel { << false }
+    $r := 0
+    $c := 0
+    p.hit_test_doc_pos(mx, my, cfg, fonts, $&r, $&c)
+    p.doc.set_cursor_line_col(r, c, true)
+    p.ensure_scroll_visible(cfg, fonts)
+    << true
+}
+
+pub fn (p $&EditorPane) handle_pointer_up() {
+    p.dragging_sel = false
+}
+
+pub fn (p $&EditorPane) handle_wheel(delta_y int) bool {
+    if delta_y == 0 { << false }
+    max_sc := fcore.max_i(0, p.doc.line_count() - 1)
+    next := fcore.clamp_i(p.scroll_y - delta_y * 3, 0, max_sc)
+    if next == p.scroll_y { << false }
+    p.scroll_y = next
+    << true
+}
+
+pub fn (p $&EditorPane) handle_text_input(text &string, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
+    if text.len == 0 { << false }
+    p.doc.insert_text(text, cfg.auto_close_pairs, cfg.tab_size, cfg.insert_spaces)
+    p.refresh_analysis()
+    p.ensure_scroll_visible(cfg, fonts)
+    << true
+}
+
+pub fn (p $&EditorPane) handle_key_down(code int, mods int, cfg &fcore.ForgeConfig, fonts &frend.FontContext) bool {
+    has_cmd := (mods & (fcore.MOD_CMD | fcore.MOD_CTRL)) != 0
+    has_shift := (mods & fcore.MOD_SHIFT) != 0
+    has_alt := (mods & fcore.MOD_ALT) != 0
+    ch := fcore.max_i(12, fonts.cell_h)
+    page_rows := frend.visible_line_capacity(&p.viewport, ch)
+
+    if code == 27 && p.doc.cursors.len > 1 {
+        p.doc.collapse_cursors()
+        << true
+    }
+    if has_cmd {
+        if code == 97 || code == 65 { // Cmd+A
+            p.doc.select_all()
+            << true
+        }
+        if code == 99 || code == 67 { // Cmd+C
+            if p.doc.has_selection() {
+                sel := p.doc.selected_text()
+                _ := plat.host_clipboard_set(&sel)
+            } else {
+                ln := p.doc.line_text(p.doc.primary_row()) + "\n"
+                _ := plat.host_clipboard_set(&ln)
+            }
+            << true
+        }
+        if code == 120 || code == 88 { // Cmd+X
+            if p.doc.has_selection() {
+                sel := p.doc.selected_text()
+                _ := plat.host_clipboard_set(&sel)
+                p.doc.backspace(false)
+            } else {
+                ln := p.doc.line_text(p.doc.primary_row()) + "\n"
+                _ := plat.host_clipboard_set(&ln)
+                p.doc.delete_line()
+            }
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 118 || code == 86 { // Cmd+V
+            clip := plat.host_clipboard_get()
+            if clip.len > 0 {
+                p.doc.insert_text(&clip, false, cfg.tab_size, cfg.insert_spaces)
+                p.refresh_analysis()
+                p.ensure_scroll_visible(cfg, fonts)
+            }
+            << true
+        }
+        if (code == 122 || code == 90) && has_shift { // Cmd+Shift+Z Redo
+            _ := p.doc.redo()
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 122 || code == 90 { // Cmd+Z Undo
+            _ := p.doc.undo()
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 100 || code == 68 { // Cmd+D Multi-cursor next occurrence
+            if has_shift { p.doc.duplicate_line() }
+            else { _ := p.doc.add_next_occurrence() }
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 47 { // Cmd+/ Toggle line comment
+            pfx := fsyn.language_comment_prefix(p.doc.lang_id)
+            p.doc.toggle_line_comment(pfx)
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 93 { // Cmd+] Indent
+            p.doc.indent_lines(cfg.tab_size, cfg.insert_spaces)
+            p.refresh_analysis()
+            << true
+        }
+        if code == 91 { // Cmd+[ Dedent
+            p.doc.dedent_lines(cfg.tab_size)
+            p.refresh_analysis()
+            << true
+        }
+        if code == 107 || code == 75 { // Cmd+K Delete line
+            if has_shift {
+                p.doc.delete_line()
+                p.refresh_analysis()
+                p.ensure_scroll_visible(cfg, fonts)
+                << true
+            }
+        }
+        if code == fcore.KEY_LEFT {
+            p.doc.move_home(has_shift)
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == fcore.KEY_RIGHT {
+            p.doc.move_end(has_shift)
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == fcore.KEY_UP {
+            p.doc.move_doc_start(has_shift)
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == fcore.KEY_DOWN {
+            p.doc.move_doc_end(has_shift)
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 8 {
+            p.doc.delete_word_back()
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        << false
+    }
+
+    if has_alt {
+        if code == fcore.KEY_UP {
+            p.doc.move_line_up()
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == fcore.KEY_DOWN {
+            p.doc.move_line_down()
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == fcore.KEY_LEFT {
+            p.doc.move_word_left(has_shift)
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == fcore.KEY_RIGHT {
+            p.doc.move_word_right(has_shift)
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        if code == 8 {
+            p.doc.delete_word_back()
+            p.refresh_analysis()
+            p.ensure_scroll_visible(cfg, fonts)
+            << true
+        }
+        << false
+    }
+
+    if code == fcore.KEY_UP {
+        p.doc.move_vertical(-1, has_shift, cfg.tab_size)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_DOWN {
+        p.doc.move_vertical(1, has_shift, cfg.tab_size)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_LEFT {
+        p.doc.move_left(has_shift)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_RIGHT {
+        p.doc.move_right(has_shift)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_HOME {
+        p.doc.move_home(has_shift)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_END {
+        p.doc.move_end(has_shift)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_PGUP {
+        p.doc.move_vertical(-page_rows, has_shift, cfg.tab_size)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_PGDN {
+        p.doc.move_vertical(page_rows, has_shift, cfg.tab_size)
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == 10 || code == 13 {
+        p.doc.insert_newline(cfg.auto_indent, cfg.tab_size, cfg.insert_spaces)
+        p.refresh_analysis()
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == 8 || code == 127 {
+        p.doc.backspace(cfg.auto_close_pairs)
+        p.refresh_analysis()
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == fcore.KEY_DEL {
+        p.doc.delete_forward()
+        p.refresh_analysis()
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code == 9 {
+        if has_shift {
+            p.doc.dedent_lines(cfg.tab_size)
+        } else if p.doc.has_selection() {
+            p.doc.indent_lines(cfg.tab_size, cfg.insert_spaces)
+        } else {
+            tab_s := "\t"
+            p.doc.insert_text(&tab_s, false, cfg.tab_size, cfg.insert_spaces)
+        }
+        p.refresh_analysis()
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    if code >= 32 && code < 127 {
+        ins := fcore.ascii_char(code)
+        p.doc.insert_text(&ins, cfg.auto_close_pairs, cfg.tab_size, cfg.insert_spaces)
+        p.refresh_analysis()
+        p.ensure_scroll_visible(cfg, fonts)
+        << true
+    }
+    << false
+}

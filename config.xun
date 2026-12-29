@@ -1,0 +1,99 @@
+# Forge (天工) User Configuration
+
+# Built-in Skins (10):
+#   obsidian-dark | paper-light | midnight-jade | warm-parchment | tokyo-night
+#   catppuccin-mocha | dracula | nord | solarized-dark | gruvbox-dark
+# Or set any custom skin id placed in <config_dir>/skins/*.skin.xun or ./skins/*.skin.xun
+theme = "obsidian-dark"
+
+# Optional Skin Material, Surface & Layout Overrides
+# corner_radius = 6            # 0..14
+# tab_style = "lifted"         # flat | pill | underline | lifted
+# density = "normal"           # compact | normal | spacious
+# border_contrast = "normal"   # subtle | normal | crisp
+# active_line_style = "full"   # full | gutter | frame
+# bg_style = "solid"           # solid | gradient | dots | grid | image
+# bg_gradient_end = "#1B1024"
+# bg_strength = 38             # 0..100
+# bg_image = ""                # optional path to PNG wallpaper
+# scrollbar_style = "pill"     # pill | thin | classic | hidden
+# gutter_style = "normal"      # normal | minimal | accent
+# sidebar_right = false        # true places Explorer on the right
+# studio_docked = true         # true docks Skin Studio side-by-side
+# lock_skin_geometry = false   # true keeps geometry/surface when switching skins
+# mono_font = ""               # optional custom monospace .ttf path
+# ui_font = ""                 # optional custom UI .ttf path
+
+# Typography & Editor Metrics
+font_family = "JetBrains Mono"
+font_size = 14
+line_height_pct = 125
+
+# Window Chrome & Layout Density
+# chrome_style: full | compact | zen
+chrome_style = "full"
+# tab_bar_mode: top | bottom | auto | hidden
+tab_bar_mode = "top"
+show_statusbar = true
+show_sidebar = true
+show_minimap = true
+show_line_numbers = true
+relative_line_numbers = false
+show_indent_guides = true
+
+# Editing Behavior
+tab_size = 4
+insert_spaces = true
+auto_close_pairs = true
+auto_indent = true
+word_wrap = false
+# cursor_shape: bar | block | underline
+cursor_shape = "bar"
+cursor_blink = true
+trim_trailing_whitespace = false
+final_newline = true
+
+# Locale ("en-US" | "zh-CN" | "ja-JP")
+locale = "zh-CN"
+
+# Optional Custom Hex Color Overrides (leave commented to use active skin)
+# custom_bg = "#0B0A0F"
+# custom_surface = "#121119"
+# custom_elevated = "#191722"
+# custom_border = "#2A2738"
+# custom_fg = "#F1F5F9"
+# custom_cursor = "#FF385C"
+# custom_selection = "#352D52"
+# custom_accent = "#E11D48"
+# custom_tok_kw = "#FF5370"
+# custom_tok_fn = "#C084FC"
+# custom_tok_str = "#34D399"
+# custom_tok_cmt = "#64748B"
+
+# Named Scene Profiles
+[profile.coding]
+theme = "obsidian-dark"
+chrome_style = "compact"
+font_size = 14
+line_height_pct = 125
+show_sidebar = true
+show_minimap = true
+cursor_shape = "bar"
+
+[profile.writing]
+theme = "paper-light"
+chrome_style = "zen"
+font_size = 16
+line_height_pct = 145
+show_sidebar = false
+show_minimap = false
+cursor_shape = "bar"
+
+[profile.presentation]
+theme = "paper-light"
+chrome_style = "full"
+font_size = 20
+line_height_pct = 135
+show_sidebar = false
+show_minimap = false
+cursor_shape = "block"

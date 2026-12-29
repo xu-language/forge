@@ -1,0 +1,417 @@
+@forge/i18n
+
+fcore #forge/core
+
+pub const LOCALE_EN = 0
+pub const LOCALE_ZH = 1
+pub const LOCALE_JA = 2
+
+pub fn parse_locale_tag(tag &string) int {
+    low := fcore.to_lower_ascii(tag)
+    if fcore.starts_with(&low, "zh") { << LOCALE_ZH }
+    if fcore.starts_with(&low, "ja") { << LOCALE_JA }
+    << LOCALE_EN
+}
+
+pub fn locale_tag(loc int) string {
+    if loc == LOCALE_ZH { << "zh-CN" }
+    if loc == LOCALE_JA { << "ja-JP" }
+    << "en-US"
+}
+
+pub fn tr(loc int, key string) string {
+    if key == "forge.title" {
+        if loc == LOCALE_ZH { << "天工" }
+        << "Forge"
+    }
+    if key == "forge.subtitle" {
+        if loc == LOCALE_ZH { << "代码与文本编辑器 · 纯 Xu 跨平台独立应用" }
+        if loc == LOCALE_JA { << "コード＆テキストエディタ · 純 Xu 独立アプリ" }
+        << "Code & Text Editor · Standalone Pure-Xu App"
+    }
+    if key == "forge.btn_new" {
+        if loc == LOCALE_ZH { << "新建文件" }
+        if loc == LOCALE_JA { << "新規作成" }
+        << "New File"
+    }
+    if key == "forge.btn_fmt" {
+        if loc == LOCALE_ZH { << "格式化" }
+        if loc == LOCALE_JA { << "整形" }
+        << "Format"
+    }
+    if key == "forge.btn_run" {
+        if loc == LOCALE_ZH { << "检查/运行" }
+        if loc == LOCALE_JA { << "検証/実行" }
+        << "Check / Run"
+    }
+    if key == "forge.btn_save" {
+        if loc == LOCALE_ZH { << "保存" }
+        if loc == LOCALE_JA { << "保存" }
+        << "Save"
+    }
+    if key == "forge.btn_find" {
+        if loc == LOCALE_ZH { << "查找" }
+        if loc == LOCALE_JA { << "検索" }
+        << "Find"
+    }
+    if key == "forge.btn_split" {
+        if loc == LOCALE_ZH { << "分屏" }
+        if loc == LOCALE_JA { << "分割" }
+        << "Split"
+    }
+    if key == "forge.btn_sidebar" {
+        if loc == LOCALE_ZH { << "文件栏" }
+        if loc == LOCALE_JA { << "エクスプローラ" }
+        << "Explorer"
+    }
+    if key == "forge.btn_palette" {
+        if loc == LOCALE_ZH { << "命令面板" }
+        if loc == LOCALE_JA { << "コマンドパレット" }
+        << "Command Palette"
+    }
+    if key == "forge.btn_prefs" {
+        if loc == LOCALE_ZH { << "外观与设置" }
+        if loc == LOCALE_JA { << "外観と設定" }
+        << "Preferences"
+    }
+    if key == "forge.status_ready" {
+        if loc == LOCALE_ZH { << "就绪 · 12-Token 语法高亮 · Piece Table 引擎" }
+        if loc == LOCALE_JA { << "準備完了 · 12-Token 構文強調 · Piece Table" }
+        << "Ready · 12-Token Syntax · Piece Table Engine"
+    }
+    if key == "forge.status_saved" {
+        if loc == LOCALE_ZH { << "已保存" }
+        if loc == LOCALE_JA { << "保存しました" }
+        << "Saved"
+    }
+    if key == "forge.status_fmt" {
+        if loc == LOCALE_ZH { << "已格式化代码缩进" }
+        if loc == LOCALE_JA { << "コードを整形しました" }
+        << "Formatted buffer"
+    }
+    if key == "forge.status_ro" {
+        if loc == LOCALE_ZH { << "只读文件（无法覆盖保存）" }
+        if loc == LOCALE_JA { << "読み取り専用ファイル" }
+        << "Read-only file"
+    }
+    if key == "forge.sidebar_title" {
+        if loc == LOCALE_ZH { << "资源管理器" }
+        if loc == LOCALE_JA { << "エクスプローラ" }
+        << "EXPLORER"
+    }
+    if key == "forge.out_tab_output" {
+        if loc == LOCALE_ZH { << "输出" }
+        if loc == LOCALE_JA { << "出力" }
+        << "Output"
+    }
+    if key == "forge.out_tab_problems" {
+        if loc == LOCALE_ZH { << "问题" }
+        if loc == LOCALE_JA { << "問題" }
+        << "Problems"
+    }
+    if key == "forge.find_lbl" {
+        if loc == LOCALE_ZH { << "查找:" }
+        if loc == LOCALE_JA { << "検索:" }
+        << "Find:"
+    }
+    if key == "forge.replace_lbl" {
+        if loc == LOCALE_ZH { << "替换:" }
+        if loc == LOCALE_JA { << "置換:" }
+        << "Replace:"
+    }
+    if key == "forge.goto_lbl" {
+        if loc == LOCALE_ZH { << "跳转行:" }
+        if loc == LOCALE_JA { << "行へ移動:" }
+        << "Goto Ln:"
+    }
+    if key == "forge.quick_title" {
+        if loc == LOCALE_ZH { << "快速打开文件" }
+        if loc == LOCALE_JA { << "ファイルをすばやく開く" }
+        << "Quick Open File"
+    }
+    if key == "forge.quick_hint" {
+        if loc == LOCALE_ZH { << "输入文件名过滤..." }
+        if loc == LOCALE_JA { << "ファイル名を入力..." }
+        << "Type filename to open..."
+    }
+    if key == "forge.palette_title" {
+        if loc == LOCALE_ZH { << "命令面板" }
+        if loc == LOCALE_JA { << "コマンドパレット" }
+        << "Command Palette"
+    }
+    if key == "forge.palette_hint" {
+        if loc == LOCALE_ZH { << "搜索命令、主题、布局或编辑器操作..." }
+        if loc == LOCALE_JA { << "コマンド・テーマ・操作を検索..." }
+        << "Filter commands, themes, layouts, or actions..."
+    }
+    if key == "forge.prefs_title" {
+        if loc == LOCALE_ZH { << "外观与编辑器设置" }
+        if loc == LOCALE_JA { << "外観とエディタ設定" }
+        << "Appearance & Editor Settings"
+    }
+    if key == "forge.lbl_profile" {
+        if loc == LOCALE_ZH { << "场景预设" }
+        if loc == LOCALE_JA { << "プロファイル" }
+        << "Scene Profiles"
+    }
+    if key == "forge.lbl_theme" {
+        if loc == LOCALE_ZH { << "配色主题" }
+        if loc == LOCALE_JA { << "テーマ" }
+        << "Color Scheme"
+    }
+    if key == "forge.lbl_chrome" {
+        if loc == LOCALE_ZH { << "窗口布局" }
+        if loc == LOCALE_JA { << "ウィンドウ構成" }
+        << "Window Chrome"
+    }
+    if key == "forge.lbl_font" {
+        if loc == LOCALE_ZH { << "字号与行高" }
+        if loc == LOCALE_JA { << "フォントと行間" }
+        << "Font & Line Height"
+    }
+    if key == "forge.lbl_editor" {
+        if loc == LOCALE_ZH { << "缩进与光标" }
+        if loc == LOCALE_JA { << "インデントとカーソル" }
+        << "Indent & Cursor"
+    }
+    if key == "forge.lbl_views" {
+        if loc == LOCALE_ZH { << "视图开关" }
+        if loc == LOCALE_JA { << "表示切替" }
+        << "View Toggles"
+    }
+    if key == "forge.lbl_tabbar_accent" {
+        if loc == LOCALE_ZH { << "标签位置与强调色" }
+        if loc == LOCALE_JA { << "タブ位置とアクセント" }
+        << "Tab Bar & Accent"
+    }
+    if key == "forge.save_cfg" {
+        if loc == LOCALE_ZH { << "保存至 config.xun" }
+        if loc == LOCALE_JA { << "config.xun に保存" }
+        << "Save config.xun"
+    }
+    if key == "forge.saved_ok" {
+        if loc == LOCALE_ZH { << "已保存配置" }
+        if loc == LOCALE_JA { << "保存済み" }
+        << "Saved"
+    }
+    if key == "forge.ln_col" {
+        if loc == LOCALE_ZH { << "行 " }
+        if loc == LOCALE_JA { << "行 " }
+        << "Ln "
+    }
+    if key == "forge.col" {
+        if loc == LOCALE_ZH { << ", 列 " }
+        if loc == LOCALE_JA { << ", 列 " }
+        << ", Col "
+    }
+    if key == "forge.btn_skins" {
+        if loc == LOCALE_ZH { << "皮肤工坊" }
+        if loc == LOCALE_JA { << "スキン工房" }
+        << "Skin Studio"
+    }
+    if key == "forge.tab_skins" {
+        if loc == LOCALE_ZH { << "皮肤工坊" }
+        if loc == LOCALE_JA { << "スキン" }
+        << "Skin Studio"
+    }
+    if key == "forge.tab_editor" {
+        if loc == LOCALE_ZH { << "编辑器设置" }
+        if loc == LOCALE_JA { << "エディタ" }
+        << "Editor"
+    }
+    if key == "forge.skin_gallery" {
+        if loc == LOCALE_ZH { << "皮肤预设与自定义" }
+        if loc == LOCALE_JA { << "スキン一覧" }
+        << "Skins & Custom"
+    }
+    if key == "forge.skin_material" {
+        if loc == LOCALE_ZH { << "质感与形态" }
+        if loc == LOCALE_JA { << "質感・スタイル" }
+        << "Material & Chrome"
+    }
+    if key == "forge.skin_colors" {
+        if loc == LOCALE_ZH { << "实时调色板" }
+        if loc == LOCALE_JA { << "カラー調整" }
+        << "Live Palette"
+    }
+    if key == "forge.skin_radius" {
+        if loc == LOCALE_ZH { << "圆角" }
+        if loc == LOCALE_JA { << "角丸" }
+        << "Radius"
+    }
+    if key == "forge.skin_tabs" {
+        if loc == LOCALE_ZH { << "标签" }
+        if loc == LOCALE_JA { << "タブ" }
+        << "Tabs"
+    }
+    if key == "forge.skin_density" {
+        if loc == LOCALE_ZH { << "密度" }
+        if loc == LOCALE_JA { << "余白" }
+        << "Density"
+    }
+    if key == "forge.skin_actline" {
+        if loc == LOCALE_ZH { << "当前行" }
+        if loc == LOCALE_JA { << "現在行" }
+        << "Line"
+    }
+    if key == "forge.skin_border" {
+        if loc == LOCALE_ZH { << "边框" }
+        if loc == LOCALE_JA { << "枠線" }
+        << "Border"
+    }
+    if key == "forge.skin_save" {
+        if loc == LOCALE_ZH { << "存为自定义皮肤" }
+        if loc == LOCALE_JA { << "スキン保存" }
+        << "Save Skin"
+    }
+    if key == "forge.skin_edit_src" {
+        if loc == LOCALE_ZH { << "编辑源码" }
+        if loc == LOCALE_JA { << "ソース編集" }
+        << "Edit Source"
+    }
+    if key == "forge.skin_reload" {
+        if loc == LOCALE_ZH { << "重载" }
+        if loc == LOCALE_JA { << "再読込" }
+        << "Reload"
+    }
+    if key == "forge.skin_reset_slot" {
+        if loc == LOCALE_ZH { << "还原" }
+        if loc == LOCALE_JA { << "戻す" }
+        << "Reset"
+    }
+    if key == "forge.skin_reloaded" {
+        if loc == LOCALE_ZH { << "已热重载皮肤" }
+        if loc == LOCALE_JA { << "スキン再適用" }
+        << "Skin hot-reloaded"
+    }
+    if key == "forge.skin_saved" {
+        if loc == LOCALE_ZH { << "已保存自定义皮肤" }
+        if loc == LOCALE_JA { << "スキンを保存" }
+        << "Saved custom skin"
+    }
+    if key == "forge.lbl_locale" {
+        if loc == LOCALE_ZH { << "界面语言" }
+        if loc == LOCALE_JA { << "表示言語" }
+        << "Interface Language"
+    }
+    if key == "forge.btn_reset_all" {
+        if loc == LOCALE_ZH { << "恢复默认" }
+        if loc == LOCALE_JA { << "初期化" }
+        << "Reset Defaults"
+    }
+    if key == "forge.skin_sub_presets" {
+        if loc == LOCALE_ZH { << "预设" }
+        if loc == LOCALE_JA { << "プリセット" }
+        << "Presets"
+    }
+    if key == "forge.skin_sub_palette" {
+        if loc == LOCALE_ZH { << "调色" }
+        if loc == LOCALE_JA { << "パレット" }
+        << "Palette"
+    }
+    if key == "forge.skin_sub_surface" {
+        if loc == LOCALE_ZH { << "材质" }
+        if loc == LOCALE_JA { << "質感・背景" }
+        << "Surface"
+    }
+    if key == "forge.skin_grp_chrome" {
+        if loc == LOCALE_ZH { << "界面" }
+        if loc == LOCALE_JA { << "UI" }
+        << "Chrome"
+    }
+    if key == "forge.skin_grp_editor" {
+        if loc == LOCALE_ZH { << "编辑" }
+        if loc == LOCALE_JA { << "編集" }
+        << "Editor"
+    }
+    if key == "forge.skin_grp_syntax" {
+        if loc == LOCALE_ZH { << "语法" }
+        if loc == LOCALE_JA { << "構文" }
+        << "Syntax"
+    }
+    if key == "forge.skin_harmonize" {
+        if loc == LOCALE_ZH { << "一键配色" }
+        if loc == LOCALE_JA { << "自動配色" }
+        << "Harmonize"
+    }
+    if key == "forge.skin_invert" {
+        if loc == LOCALE_ZH { << "深浅反转" }
+        if loc == LOCALE_JA { << "明暗反転" }
+        << "Invert"
+    }
+    if key == "forge.skin_lock_geom" {
+        if loc == LOCALE_ZH { << "锁定形态" }
+        if loc == LOCALE_JA { << "形態固定" }
+        << "Lock Style"
+    }
+    if key == "forge.skin_clone" {
+        if loc == LOCALE_ZH { << "克隆" }
+        if loc == LOCALE_JA { << "複製" }
+        << "Clone"
+    }
+    if key == "forge.skin_delete" {
+        if loc == LOCALE_ZH { << "删除" }
+        if loc == LOCALE_JA { << "削除" }
+        << "Del"
+    }
+    if key == "forge.skin_undo" {
+        if loc == LOCALE_ZH { << "撤销" }
+        if loc == LOCALE_JA { << "戻す" }
+        << "Undo"
+    }
+    if key == "forge.skin_redo" {
+        if loc == LOCALE_ZH { << "重做" }
+        if loc == LOCALE_JA { << "やり直し" }
+        << "Redo"
+    }
+    if key == "forge.skin_backdrop" {
+        if loc == LOCALE_ZH { << "背景质感" }
+        if loc == LOCALE_JA { << "背景スタイル" }
+        << "Backdrop"
+    }
+    if key == "forge.skin_strength" {
+        if loc == LOCALE_ZH { << "强度" }
+        if loc == LOCALE_JA { << "強度" }
+        << "Strength"
+    }
+    if key == "forge.skin_bg_img" {
+        if loc == LOCALE_ZH { << "背景图片 PNG" }
+        if loc == LOCALE_JA { << "背景画像 PNG" }
+        << "Wallpaper PNG"
+    }
+    if key == "forge.skin_gutter" {
+        if loc == LOCALE_ZH { << "行号栏" }
+        if loc == LOCALE_JA { << "行番号欄" }
+        << "Gutter"
+    }
+    if key == "forge.skin_scrollbar" {
+        if loc == LOCALE_ZH { << "滚动条" }
+        if loc == LOCALE_JA { << "スクロール" }
+        << "Scrollbar"
+    }
+    if key == "forge.skin_sidebar_side" {
+        if loc == LOCALE_ZH { << "侧边栏位置" }
+        if loc == LOCALE_JA { << "サイドバー" }
+        << "Sidebar Side"
+    }
+    if key == "forge.skin_dock_mode" {
+        if loc == LOCALE_ZH { << "工坊模式" }
+        if loc == LOCALE_JA { << "パネル配置" }
+        << "Studio Mode"
+    }
+    if key == "forge.skin_name_ph" {
+        if loc == LOCALE_ZH { << "输入自定义皮肤名..." }
+        if loc == LOCALE_JA { << "スキン名を入力..." }
+        << "Custom skin name..."
+    }
+    if key == "forge.skin_deleted" {
+        if loc == LOCALE_ZH { << "已删除皮肤" }
+        if loc == LOCALE_JA { << "スキン削除" }
+        << "Deleted skin"
+    }
+    << key
+}
+
+pub fn tr_loc_str(loc_s &string, key string) string {
+    << tr(parse_locale_tag(loc_s), key)
+}

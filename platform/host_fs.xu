@@ -1,0 +1,248 @@
+@forge/platform
+$hosted !wasi
+
+fcore #forge/core
+#os
+#os/exec
+
+fn try_stat_ex(path string, ok $&bool) os.StatInfo {
+    st := os.stat_ex(path) >>> (err) {
+        _ := err
+        *ok = false
+        << os.StatInfo{size: 0, is_dir: false, mode: 0, mod_time_ns: 0, atime_ns: 0, ino: 0, uid: 0, gid: 0, nlink: 0}
+    }
+    *ok = true
+    << st
+}
+
+fn try_dir_entries(path string) []os.DirEntry {
+    << os.entries(path) >>> (err) {
+        _ := err
+        << []os.DirEntry{}
+    }
+}
+
+fn close_file_quiet(f $&os.File) {
+    _ := f.close() >>> (err) {
+        _ := err
+        <<
+    }
+}
+
+pub fn fs_exists(path &string) bool {
+    $ok := false
+    _ := try_stat_ex(*path + "", $&ok)
+    << ok
+}
+
+pub fn fs_is_dir(path &string) bool {
+    << os.is_dir(*path + "")
+}
+
+pub fn fs_stat_size(path &string) int {
+    $ok := false
+    st := try_stat_ex(*path + "", $&ok)
+    if !ok { << -1 }
+    << st.size
+}
+
+fn str_lt(a &string, b &string) bool {
+    lim := fcore.min_i(a.len, b.len)
+    for i in 0:lim {
+        ca := (*a)[i] & 255
+        cb := (*b)[i] & 255
+        if ca != cb { << ca < cb }
+    }
+    << a.len < b.len
+}
+
+fn entry_before(a &DirEntryItem, b &DirEntryItem) bool {
+    if a.is_dir != b.is_dir { << a.is_dir }
+    al := fcore.to_lower_ascii(&a.name)
+    bl := fcore.to_lower_ascii(&b.name)
+    << str_lt(&al, &bl)
+}
+
+pub fn fs_list_dir(path &string) []DirEntryItem {
+    ents := try_dir_entries(*path + "")
+    $out := []DirEntryItem{}
+    for i in 0:ents.len {
+        nm := ents[i].name + ""
+        full := plat_join_path(path, &nm)
+        $ok := false
+        st := try_stat_ex(full, $&ok)
+        sz := fcore.sel_i(ok, st.size, 0)
+        out.push(DirEntryItem{name: nm, is_dir: ents[i].is_dir, size: sz})
+    }
+    // Insertion sort: directories first, case-insensitive alphabetical.
+    $i := 1
+    while i < out.len {
+        $j := i
+        while j > 0 {
+            prev_i := j - 1
+            if !entry_before(&out[j], &out[prev_i]) { <- }
+            tmp := DirEntryItem{name: out[j].name + "", is_dir: out[j].is_dir, size: out[j].size}
+            out[j] = DirEntryItem{name: out[prev_i].name + "", is_dir: out[prev_i].is_dir, size: out[prev_i].size}
+            out[prev_i] = tmp
+            j -= 1
+        }
+        i += 1
+    }
+    << out
+}
+
+pub fn fs_mkdir(path &string) bool {
+    _ := os.mkdir_all(*path + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+pub fn fs_remove(path &string) bool {
+    _ := os.remove(*path + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+pub fn fs_rename(src &string, dst &string) bool {
+    _ := os.rename(*src + "", *dst + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+fn split_path_list(path_env &string) []string {
+    $dirs := []string{}
+    if path_env.len == 0 { << dirs }
+    sep := os.path_list_separator()
+    $start := 0
+    $i := 0
+    while i < path_env.len {
+        if ((*path_env)[i] & 255) == sep {
+            if i > start { dirs.push((*path_env)[start:i]) }
+            start = i + 1
+        }
+        i += 1
+    }
+    if path_env.len > start { dirs.push((*path_env)[start : path_env.len]) }
+    << dirs
+}
+
+pub fn find_xu_compiler() string {
+    env_xu := os.getenv("XU")
+    if env_xu.len > 0 && fs_exists(&env_xu) { << env_xu }
+    cands := [
+        "../xu/bin/xu",
+        "./xu",
+        "../xu/bin/xu.exe",
+        "./xu.exe"
+    ]
+    for i in 0:cands.len {
+        c := cands[i] + ""
+        if fs_exists(&c) { << c }
+    }
+    path_env := os.getenv("PATH")
+    dirs := split_path_list(&path_env)
+    bin_name := fcore.sel_s(xu_target_os() == PLAT_WINDOWS, "xu.exe", "xu")
+    for di in 0:dirs.len {
+        cand := plat_join_path(&dirs[di], &bin_name)
+        if fs_exists(&cand) && !fs_is_dir(&cand) { << cand }
+    }
+    << ""
+}
+
+fn drain_exec_pipe(rf os.File, ch chan string) {
+    $f := rf
+    $acc := ""
+    while true {
+        chunk := f.read(32768) >>> (err) {
+            _ := err
+            <-
+        }
+        if chunk.len == 0 { <- }
+        acc.push_str(chunk)
+    }
+    close_file_quiet($&f)
+    ch <- acc
+}
+
+fn try_open_stdout_pipe(c $&exec.Cmd, ok $&bool) os.File {
+    f := c.stdout_pipe() >>> (err) {
+        _ := err
+        *ok = false
+        << os.closed_file()
+    }
+    *ok = true
+    << f
+}
+
+fn try_open_stderr_pipe(c $&exec.Cmd, ok $&bool) os.File {
+    f := c.stderr_pipe() >>> (err) {
+        _ := err
+        *ok = false
+        << os.closed_file()
+    }
+    *ok = true
+    << f
+}
+
+fn wait_cmd_code(c $&exec.Cmd) int {
+    _ := c.wait() >>> (err) {
+        msg := err.msg()
+        idx := fcore.index_of(&msg, "exit status ", 0)
+        if idx >= 0 {
+            sub := msg[idx + 12 : msg.len]
+            << fcore.parse_int_def(&sub, 1)
+        }
+        << 1
+    }
+    << 0
+}
+
+pub fn exec_external_cmd(
+    prog_path &string,
+    argv &[]string,
+    cwd &string,
+    out_stdout $&string,
+    out_stderr $&string
+) int {
+    *out_stdout = ""
+    *out_stderr = ""
+    if prog_path.len == 0 { << 127 }
+    $c := exec.command(*prog_path + "")
+    $args_copy := []string{}
+    for i in 0:argv.len { args_copy.push(argv[i] + "") }
+    c.args = args_copy
+    if cwd.len > 0 { c.set_dir(*cwd + "") }
+    $ok_out := false
+    $out_r := try_open_stdout_pipe($&c, $&ok_out)
+    if !ok_out {
+        *out_stderr = "forge: failed to open stdout pipe"
+        << 126
+    }
+    $ok_err := false
+    $err_r := try_open_stderr_pipe($&c, $&ok_err)
+    if !ok_err {
+        close_file_quiet($&out_r)
+        *out_stderr = "forge: failed to open stderr pipe"
+        << 126
+    }
+    _ := c.start() >>> (err) {
+        close_file_quiet($&out_r)
+        close_file_quiet($&err_r)
+        *out_stderr = err.msg()
+        << 127
+    }
+    out_ch := chan string{cap: 1}
+    err_ch := chan string{cap: 1}
+    xu drain_exec_pipe(out_r, out_ch)
+    xu drain_exec_pipe(err_r, err_ch)
+    exit_code := wait_cmd_code($&c)
+    *out_stdout = <-out_ch
+    *out_stderr = <-err_ch
+    << exit_code
+}

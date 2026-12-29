@@ -1,0 +1,161 @@
+@forge/text
+
+pub const GROUP_NONE = 0
+pub const GROUP_INSERT = 1
+pub const GROUP_DELETE = 2
+pub const GROUP_ATOM = 3
+
+pub struct EditOp {
+    pub offset int
+    pub deleted string
+    pub inserted string
+    pub before_anchor int
+    pub before_head int
+    pub after_anchor int
+    pub after_head int
+    pub group_kind int
+}
+
+pub struct EditHistory {
+    pub undo_stack []EditOp
+    pub redo_stack []EditOp
+    pub max_ops int
+}
+
+pub fn history_new(max_ops int) EditHistory {
+    $cap := max_ops
+    if cap < 16 { cap = 512 }
+    << EditHistory{
+        undo_stack: []EditOp{},
+        redo_stack: []EditOp{},
+        max_ops: cap
+    }
+}
+
+fn is_non_ws_single_char(s &string) bool {
+    if s.len != 1 { << false }
+    c := (*s)[0] & 255
+    << c > 32 && c < 127
+}
+
+pub fn (h $&EditHistory) record(op EditOp) {
+    h.redo_stack = []EditOp{}
+    if op.group_kind == GROUP_INSERT && h.undo_stack.len > 0 {
+        last_i := h.undo_stack.len - 1
+        p_grp := h.undo_stack[last_i].group_kind
+        p_del_len := h.undo_stack[last_i].deleted.len
+        p_ins := h.undo_stack[last_i].inserted + ""
+        p_off := h.undo_stack[last_i].offset
+        p_ba := h.undo_stack[last_i].before_anchor
+        p_bh := h.undo_stack[last_i].before_head
+        if p_grp == GROUP_INSERT &&
+           p_del_len == 0 &&
+           op.deleted.len == 0 &&
+           is_non_ws_single_char(&op.inserted) &&
+           p_ins.len < 64 &&
+           p_off + p_ins.len == op.offset {
+            h.undo_stack[last_i] = EditOp{
+                offset: p_off,
+                deleted: "",
+                inserted: p_ins + op.inserted,
+                before_anchor: p_ba,
+                before_head: p_bh,
+                after_anchor: op.after_anchor,
+                after_head: op.after_head,
+                group_kind: GROUP_INSERT
+            }
+            <<
+        }
+    }
+    if op.group_kind == GROUP_DELETE && h.undo_stack.len > 0 {
+        last_i := h.undo_stack.len - 1
+        p_grp := h.undo_stack[last_i].group_kind
+        p_ins_len := h.undo_stack[last_i].inserted.len
+        p_del := h.undo_stack[last_i].deleted + ""
+        p_off := h.undo_stack[last_i].offset
+        p_ba := h.undo_stack[last_i].before_anchor
+        p_bh := h.undo_stack[last_i].before_head
+        if p_grp == GROUP_DELETE &&
+           p_ins_len == 0 &&
+           op.inserted.len == 0 &&
+           is_non_ws_single_char(&op.deleted) &&
+           p_del.len < 64 &&
+           op.offset + op.deleted.len == p_off {
+            h.undo_stack[last_i] = EditOp{
+                offset: op.offset,
+                deleted: op.deleted + p_del,
+                inserted: "",
+                before_anchor: p_ba,
+                before_head: p_bh,
+                after_anchor: op.after_anchor,
+                after_head: op.after_head,
+                group_kind: GROUP_DELETE
+            }
+            <<
+        }
+    }
+    h.undo_stack.push(op)
+    if h.undo_stack.len > h.max_ops {
+        $trimmed := []EditOp{}
+        drop := h.undo_stack.len - h.max_ops
+        for i in drop:h.undo_stack.len {
+            e := &h.undo_stack[i]
+            trimmed.push(EditOp{
+                offset: e.offset,
+                deleted: e.deleted + "",
+                inserted: e.inserted + "",
+                before_anchor: e.before_anchor,
+                before_head: e.before_head,
+                after_anchor: e.after_anchor,
+                after_head: e.after_head,
+                group_kind: e.group_kind
+            })
+        }
+        h.undo_stack = trimmed
+    }
+}
+
+pub fn (h $&EditHistory) clear() {
+    h.undo_stack = []EditOp{}
+    h.redo_stack = []EditOp{}
+}
+
+fn clone_op(e &EditOp) EditOp {
+    << EditOp{
+        offset: e.offset,
+        deleted: e.deleted + "",
+        inserted: e.inserted + "",
+        before_anchor: e.before_anchor,
+        before_head: e.before_head,
+        after_anchor: e.after_anchor,
+        after_head: e.after_head,
+        group_kind: e.group_kind
+    }
+}
+
+fn drop_last_op(list &[]EditOp) []EditOp {
+    $out := []EditOp{}
+    if list.len <= 1 { << out }
+    lim := list.len - 1
+    for i in 0:lim {
+        item := &list[i]
+        out.push(clone_op(item))
+    }
+    << out
+}
+
+pub fn (h $&EditHistory) pop_undo() EditOp {
+    last_i := h.undo_stack.len - 1
+    op := clone_op(&h.undo_stack[last_i])
+    h.undo_stack = drop_last_op(&h.undo_stack)
+    h.redo_stack.push(clone_op(&op))
+    << op
+}
+
+pub fn (h $&EditHistory) pop_redo() EditOp {
+    last_i := h.redo_stack.len - 1
+    op := clone_op(&h.redo_stack[last_i])
+    h.redo_stack = drop_last_op(&h.redo_stack)
+    h.undo_stack.push(clone_op(&op))
+    << op
+}
