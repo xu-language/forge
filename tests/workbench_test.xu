@@ -292,17 +292,24 @@ fn main() {
     app.goto_open = false
     app.cfg.chrome_style = fcore.CHROME_FULL
     s.check(app.is_titlebar_drag_region(300, 20, $&fonts), "empty breadcrumb is titlebar drag region")
-    s.check(!app.is_titlebar_drag_region(20, 20, $&fonts), "traffic light excluded from drag")
     s.check(!app.is_titlebar_drag_region(fapp.toolbar_btn_x(app.width, 1) + 10, 20, $&fonts), "toolbar button excluded from drag")
     app.request_exit = false
     app.request_minimize = false
     app.request_toggle_max = false
-    _ := app.handle_pointer_down(20, 20, 0, $&fonts)
-    s.check(app.confirm_mode == 2 && !app.request_exit, "red traffic light prompts when dirty tabs exist")
-    app.confirm_cancel_action()
-    _ := app.handle_pointer_down(40, 20, 0, $&fonts)
-    _ := app.handle_pointer_down(60, 20, 0, $&fonts)
-    s.check(app.request_minimize && app.request_toggle_max, "traffic lights set minimize/toggle_max")
+    if plat.platform_has_left_controls() {
+        s.check(!app.is_titlebar_drag_region(20, 20, $&fonts), "traffic light excluded from drag")
+        _ := app.handle_pointer_down(20, 20, 0, $&fonts)
+        s.check(app.confirm_mode == 2 && !app.request_exit, "red traffic light prompts when dirty tabs exist")
+        app.confirm_cancel_action()
+        _ := app.handle_pointer_down(40, 20, 0, $&fonts)
+        _ := app.handle_pointer_down(60, 20, 0, $&fonts)
+        s.check(app.request_minimize && app.request_toggle_max, "traffic lights set minimize/toggle_max")
+    } else {
+        s.check(app.is_titlebar_drag_region(20, 20, $&fonts), "non-macOS titlebar has no left traffic lights")
+        app.request_close_app()
+        s.check(app.confirm_mode == 2 && !app.request_exit, "close request prompts when dirty tabs exist")
+        app.confirm_cancel_action()
+    }
     app.request_exit = false
     app.request_minimize = false
     app.request_toggle_max = false

@@ -1,5 +1,5 @@
 id = "org.xulang.forge"
-version = "0.1.0"
+version = "0.1.1"
 name = "Forge"
 name.zh-CN = "天工"
 name.ja-JP = "Forge"
